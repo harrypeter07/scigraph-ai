@@ -104,6 +104,7 @@ def build_report(report):
         story.append(KeepTogether([
             linked_paragraph(f"{row['id']} · {row['title']}", row["url"]),
             paragraph(description, note),
+            *([paragraph(row["abstract"][:480] + ("…" if len(row["abstract"]) > 480 else ""), note)] if row.get("abstract") else []),
             *([linked_paragraph(row["url"], row["url"], note)] if row["url"] else []),
         ]))
     if not report["literature"]:

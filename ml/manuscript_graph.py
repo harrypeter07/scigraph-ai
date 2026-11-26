@@ -125,7 +125,7 @@ class ManuscriptGraph:
             "topic_neighbors": [self.rows[i]["work_id"] for i in neighbors],
             "reference_neighbors": [self.rows[i]["work_id"] for i in refs],
         }
-        related = [self.rows[i] | {"kind": "Related work"} for i in top]
+        related = [self.rows[i] | {"kind": "Related work", "source": "SciGraph snapshot"} for i in top]
         references = [self.rows[i] | {"kind": "Bibliography DOI"} for i in refs]
         return forecast, evidence, references, related
 

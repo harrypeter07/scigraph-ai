@@ -1,2 +1,3 @@
 *.joblib binary
 *.parquet binary
+output/pdf/*.pdf binary

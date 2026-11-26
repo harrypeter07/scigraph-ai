@@ -73,6 +73,7 @@
 .ms-detail summary { cursor: pointer; font-weight: 650; }
 .ms-detail > p { margin-top: .5rem; }
 .ms-meta { color: var(--ms-muted); font-size: .78rem; margin-block: .2rem .4rem; }
+.ms-abstract { color: var(--ms-muted); font-size: .84rem; line-height: 1.55; margin-block: .45rem; }
 .ms-evidence { border-left: 2px solid #568275; padding-left: .65rem; color: var(--ms-muted); margin-block: .55rem; }
 .ms-report-grid .ms-full { grid-column: 1 / -1; }
 .ms-graph-strip { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .65rem; }

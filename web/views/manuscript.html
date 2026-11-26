@@ -19,7 +19,7 @@
             <label class="ms-title-label" for="manuscriptTitle">Manuscript title <span>Optional</span></label>
             <input id="manuscriptTitle" class="ms-title-input" maxlength="240" type="text" placeholder="Enter the title for a more precise literature search">
             <div class="ms-options">
-                <label><input id="manuscriptLive" type="checkbox"><span><strong>Search live literature</strong><small>Shares the title and bibliography DOIs with OpenAlex and Crossref.</small></span></label>
+                <label><input id="manuscriptLive" type="checkbox" checked><span><strong>Search live literature</strong><small>On by default. Shares only the title and bibliography DOIs with OpenAlex and Crossref. Uncheck to keep this search local.</small></span></label>
                 <label><input id="manuscriptGemini" type="checkbox"><span><strong>Use Gemini for deeper review</strong><small>Sends the manuscript to Google to assess context, figures, and tables in PDFs.</small></span></label>
             </div>
             <button id="manuscriptAnalyze" type="submit" class="ms-button">Analyze manuscript <span aria-hidden="true">→</span></button>

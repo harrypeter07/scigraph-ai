@@ -25,7 +25,8 @@ capacity = anyio.CapacityLimiter(3)
 
 def analyze_document(data, filename, title, live, gemini):
     units, reader = extract_document(data, filename)
-    title, dois = extract_identity(units, title)
+    document_title = reader.metadata.title if reader is not None and reader.metadata else None
+    title, dois = extract_identity(units, title, document_title)
     pages, rubric = local_review(units)
     today = date.today()
     graph = {"topic": None, "topic_neighbors": [], "reference_neighbors": []}

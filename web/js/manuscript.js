@@ -49,6 +49,9 @@ function renderManuscript(report, results) {
     const left = msElement('div', null, 'ms-stack');
     const right = msElement('div', null, 'ms-stack');
     const review = msPanel('What to improve');
+    review.append(msElement('p', report.synthesis
+        ? 'Gemini-assisted suggestions cite manuscript passages. Verify each interpretation before applying it; this is not an acceptance decision.'
+        : 'The local checklist detects text cues only. It is not a scientific-quality score. Turn on Gemini for page-level review.', 'ms-muted'));
     if (report.synthesis) {
         review.append(msElement('p', report.synthesis.overview));
         for (const [caption, findings] of [
@@ -97,7 +100,7 @@ function renderManuscript(report, results) {
 
     const forecast = msPanel('Five-year citation outlook');
     const model = report.forecast;
-    forecast.append(msElement('p', 'Experimental estimate within sampled primary-topic and year cohorts.', 'ms-muted'));
+    forecast.append(msElement('p', 'Experimental citation-tier estimate from title and indexed metadata. It does not score research quality or acceptance; accuracy for a new draft is unknown.', 'ms-muted'));
     if (model.status === 'experimental') {
         forecast.append(msElement('p', `${model.tier} citation tier`, 'ms-estimate'));
         forecast.append(msElement('p', model.model, 'ms-meta'));
@@ -124,6 +127,7 @@ function renderManuscript(report, results) {
     right.append(forecast);
 
     const literature = msPanel('Literature & graph evidence');
+    literature.append(msElement('p', 'DOI matches are works cited in the manuscript. Related-work matches are retrieval candidates, not proof that the draft cites or agrees with them.', 'ms-muted'));
     const graph = msElement('div', null, 'ms-graph-strip');
     graph.append(
         msElement('span', `${report.graph.reference_neighbors.length} indexed citation neighbors`),
@@ -146,6 +150,10 @@ function renderManuscript(report, results) {
         if (paper.unit) meta.push(report.pages[paper.unit - 1].label);
         if (paper.citation_count != null) meta.push(`${paper.citation_count.toLocaleString()} indexed citations`);
         item.append(label, msElement('p', meta.filter(Boolean).join(' · '), 'ms-meta'));
+        if (paper.abstract) {
+            const abstract = paper.abstract.trim();
+            item.append(msElement('p', `${abstract.slice(0, 480)}${abstract.length > 480 ? '…' : ''}`, 'ms-abstract'));
+        }
         papers.append(item);
     }
     if (!papers.children.length) {

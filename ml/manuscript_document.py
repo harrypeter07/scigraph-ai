@@ -126,12 +126,16 @@ def extract_document(data, filename):
     return units, reader
 
 
-def extract_identity(units, manual_title):
+def extract_identity(units, manual_title, document_title=None):
     first = next((unit["text"] for unit in units if unit["text"]), "")
     lines = [line.strip() for line in first.splitlines()]
+    excluded_prefixes = ("abstract", "doi:", "preprint", "arxiv:", "copyright", "synthetic manuscript review test")
     candidates = [line for line in lines[:12] if 4 <= len(line.split()) <= 32
-                  and not line.lower().startswith(("abstract", "doi:", "preprint", "arxiv:", "copyright"))]
-    title = manual_title or (candidates[0][:240] if candidates else "")
+                  and not line.lower().startswith(excluded_prefixes)]
+    metadata_title = " ".join(str(document_title or "").split())[:240]
+    if metadata_title.casefold() in {"untitled", "unknown", "document", "microsoft word"}:
+        metadata_title = ""
+    title = manual_title or metadata_title or (candidates[0][:240] if candidates else "")
     bibliography = False
     dois = {}
     for unit in units:

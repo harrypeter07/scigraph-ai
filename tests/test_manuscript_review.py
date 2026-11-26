@@ -10,7 +10,7 @@ from reportlab.pdfgen.canvas import Canvas
 from api.main import app
 from ml.manuscript_document import extract_document, extract_identity
 from ml.manuscript_graph import manuscript_graph
-from ml.manuscript_literature import merge_literature
+from ml.manuscript_literature import is_title_relevant, merge_literature, openalex_record
 from ml.manuscript_review import has_quote
 
 TITLE = "Inductive Representation Learning on Large Graphs"
@@ -68,6 +68,15 @@ def test_word_headings_preserve_section_boundaries_and_doi_locations():
     assert response.json()["unit_type"] == "section"
 
 
+def test_document_metadata_preserves_a_wrapped_pdf_title():
+    units = [{"number": 1, "label": "Page 1", "text": (
+        "SYNTHETIC MANUSCRIPT REVIEW TEST - NOT A REAL STUDY\n"
+        "Citation-Aware Forecasting of Scientific Paper\nImpact\nAbstract and motivation"
+    )}]
+    title, _ = extract_identity(units, "", "Citation-Aware Forecasting of Scientific Paper Impact")
+    assert title == "Citation-Aware Forecasting of Scientific Paper Impact"
+
+
 def test_graph_cannot_use_a_future_cited_node_or_match_the_draft_itself():
     index = manuscript_graph()
     future = next(row for row in index.rows if row["publication_year"] == 2020 and row["doi"])
@@ -91,6 +100,31 @@ def test_literature_deduplicates_records_and_quotes_require_a_real_span():
     assert result[0]["url"] == "https://doi.org/10.1000/example"
     assert has_quote("tested three citation networks", "We tested three\n citation networks.")
     assert not has_quote("network training data was held out", "We tested three citation networks.")
+
+
+def test_related_literature_requires_two_specific_title_matches():
+    query = "Citation-Aware Forecasting of Scientific Paper Impact"
+    assert is_title_relevant(query, "Citation Forecasting with Multi-Context Attention")
+    assert is_title_relevant(query, "Deep Forecasting of Citation Impact in Translational Research")
+    assert not is_title_relevant(query, "Deep Forecasting of Translational Impact")
+    assert not is_title_relevant(query, "Deep Forecasting of Translational Impact", "Clinical outcomes and heart failure.")
+    assert not is_title_relevant(query, "Review of Low Voltage Load Forecasting")
+    assert not is_title_relevant(query, "The GALAH Survey: Scientific Motivation")
+    rows = [
+        {"title": "Review of Low Voltage Load Forecasting", "kind": "Related work"},
+        {"title": "Forecasting the Impact of Heart Failure in the United States", "kind": "Related work"},
+        {"title": "Citation Forecasting with Multi-Context Attention", "kind": "Related work"},
+        {"title": "Inductive Representation Learning on Large Graphs", "kind": "Bibliography DOI", "doi": "10.1000/ref"},
+    ]
+    result = merge_literature(query, rows, {})
+    assert [row["title"] for row in result] == [
+        "Citation Forecasting with Multi-Context Attention", "Inductive Representation Learning on Large Graphs",
+    ]
+
+
+def test_live_literature_removes_corrupted_display_characters():
+    row = openalex_record({"display_name": "Citation� Forecasting", "abstract_inverted_index": {}}, "Related work")
+    assert row["title"] == "Citation Forecasting"
 
 
 def test_upload_rejects_oversize_and_invalid_content():

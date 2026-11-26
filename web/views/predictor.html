@@ -1,4 +1,4 @@
-            <section id="viewPredictor" class="view-pane active">
+            <section id="viewPredictor" class="view-pane">
                 <div class="bento">
                 
 
@@ -7,12 +7,12 @@
     <div class="engine-segmented-control" role="group" aria-label="Explanation mode"><button type="button" class="seg-btn active" id="predModeBtnM" onclick="setPredictionMode('M')">Model forecast</button><button type="button" class="seg-btn mode-g" id="predModeBtnG" onclick="setPredictionMode('G')">+ AI explanation</button></div>
 </div>
 <div class="overview-evidence" aria-label="Latest measured evaluation">
-    <article class="evidence-stat featured"><span class="evidence-stat-label">2020 test accuracy</span><strong class="evidence-stat-value" data-evidence="accuracy">—</strong><span class="evidence-stat-note"><span data-evidence="test-n">—</span> held-out works · sampled field/year tiers</span></article>
+    <article class="evidence-stat featured"><span class="evidence-stat-label">2020 retrospective test accuracy</span><strong class="evidence-stat-value" data-evidence="accuracy">—</strong><span class="evidence-stat-note"><span data-evidence="test-n">—</span> sampled held-out works · not measured on arbitrary OpenAlex papers</span></article>
     <article class="evidence-stat"><span class="evidence-stat-label">Macro-F1</span><strong class="evidence-stat-value" data-evidence="macro-f1">—</strong><span class="evidence-stat-note">Balances performance across all three tiers</span></article>
     <article class="evidence-stat"><span class="evidence-stat-label">Top-peer-tier precision</span><strong class="evidence-stat-value" data-evidence="high-precision">—</strong><span class="evidence-stat-note">Top-tier predictions can still be wrong</span></article>
     <article class="evidence-stat"><span class="evidence-stat-label">Experimental GNN accuracy</span><strong class="evidence-stat-value" data-evidence="gnn-accuracy">—</strong><span class="evidence-stat-note">Same 2020 cohort · not selected for serving</span></article>
 </div>
-<div class="evidence-context"><span>95% accuracy interval: <strong data-evidence="ci">—</strong></span><span>Retrospective OpenAlex evaluation</span><button type="button" onclick="switchTab('viewBenchmarks')">Explore results &amp; limitations ↗</button></div>
+<div class="evidence-context"><span>95% interval on that sample: <strong data-evidence="ci">—</strong></span><span>Predicts future citation tier, not acceptance or research quality</span><button type="button" onclick="switchTab('viewBenchmarks')">Explore results &amp; limitations ↗</button></div>
 <div class="dash-search-toolbar span-12">
     <label class="search-label" for="paperInput">Which paper would you like to explore?</label>
     <div class="search-bar-wrap"><input type="text" id="paperInput" class="search-input" placeholder="Paste a DOI, OpenAlex ID, or paper title" autocomplete="off" aria-describedby="paperSearchHelp"><button type="button" class="btn-primary" id="btnRunPrediction" onclick="runPrediction()">Analyze paper <span aria-hidden="true">↗</span></button></div>
@@ -72,6 +72,14 @@
                         </div>
                     </div>
 
+                    <section class="replay-panel span-12" id="paperFieldEvidencePanel" aria-labelledby="paperFieldEvidenceHeading">
+                        <div class="eyebrow">OpenAlex paper facts · field-level validation</div>
+                        <h2 id="paperFieldEvidenceHeading">Check the paper and its comparison group.</h2>
+                        <div class="paper-field-facts" id="paperFieldFacts" aria-live="polite"></div>
+                        <p class="replay-note" id="paperFieldAccuracyNote"></p>
+                        <p class="replay-note">The forecast target is citation impact relative to sampled field/year peers. It is not paper acceptance, scientific validity, or a measure of research quality. Verify the field, topic, citation history, and source on the linked OpenAlex record.</p>
+                    </section>
+
                     <!-- Hidden Elements for Background State Preservation -->
                     <div style="display: none;">
                         <span id="resCutoffYear">—</span>
@@ -101,8 +109,8 @@
                         <div class="eyebrow">Measured model behavior</div>
                         <h2 id="contributionsHeading">What does the model actually use?</h2>
                         <p id="contributionsSummary"></p>
-                        <table class="evidence-table"><thead><tr><th>Input feature</th><th>Probability change</th></tr></thead><tbody id="measuredFeatureRows"></tbody></table>
-                        <p class="replay-note">Each feature is replaced with its training median while other inputs stay fixed. Changes are percentage points for the predicted tier; positive values support it. Related features overlap, so changes cannot be added. This measures model sensitivity, not real-world causality.</p>
+                        <table class="evidence-table"><thead><tr><th>Input feature</th><th>Observed value</th><th>Change if replaced by training median</th></tr></thead><tbody id="measuredFeatureRows"></tbody></table>
+                        <p class="replay-note">Changes are percentage points for the predicted tier when one feature is replaced with its training median and other inputs stay fixed. Positive values support the tier. Related features overlap, so changes cannot be added. This measures model sensitivity, not real-world causality.</p>
                         <p id="gnnMeasurementSummary"></p>
                         <table class="evidence-table"><thead><tr><th>Actual sampled citation neighbor</th><th>Experimental GNN change</th></tr></thead><tbody id="measuredNodeRows"></tbody></table>
                     </section>

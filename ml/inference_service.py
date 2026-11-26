@@ -336,13 +336,54 @@ class ModelInferenceService:
             if observed is not None:
                 cits_at_cutoff = sum(observed)
             feature_values = self.forecast_bundle["features"].transform([forecast_record])[0]
+            fitted_features = self.forecast_bundle["features"]
+            field_year_key = (str(primary_field or "Unknown"), int(pub_year))
+            field_year_reference = getattr(fitted_features, "year_references", {}).get(field_year_key)
+            if field_year_reference is not None:
+                early_reference_level = "field_year"
+                early_reference_count = int(len(field_year_reference))
+            else:
+                field_reference = getattr(fitted_features, "references", {}).get(str(primary_field or "Unknown"))
+                if field_reference is not None:
+                    early_reference_level = "field_training_fallback"
+                    early_reference_count = int(len(field_reference))
+                else:
+                    early_reference_level = "global_training_fallback"
+                    early_reference_count = int(len(getattr(fitted_features, "global_reference", [])))
+            history_marker = raw_work.get("_scigraph_counts_by_year_source")
+            if observed is None:
+                history_source = "unavailable"
+            elif history_marker and not str(history_marker).startswith("unavailable"):
+                history_source = history_marker
+            elif work_id in self.annual_histories:
+                history_source = "local evaluation history"
+            elif isinstance(raw_work.get("counts_by_year"), list) and raw_work.get("counts_by_year"):
+                history_source = "OpenAlex counts_by_year"
+            else:
+                history_source = "unavailable"
             model_insights = {
                 "early_citation_percentile": float(feature_values[10] * 100),
+                "early_citation_zscore": float(feature_values[11]),
                 "annual_citations": observed,
                 "annual_history_missing": bool(feature_values[8]),
                 "cohort_reference_missing": bool(feature_values[12]),
                 "cohort_reference": "field/publication-year early-count peers; training-field fallback if unavailable",
-                "trajectory": "unavailable" if observed is None else ("accelerating" if observed[2]-2*observed[1]+observed[0] > 0 else "steady_or_decelerating")
+                "trajectory": "unavailable" if observed is None else ("accelerating" if observed[2]-2*observed[1]+observed[0] > 0 else "steady_or_decelerating"),
+                "input_facts": {
+                    "feature_contract": getattr(fitted_features, "version", "unknown"),
+                    "citation_history_source": history_source,
+                    "citation_counts_by_year": ([{"year": int(pub_year) + i, "count": int(count)} for i, count in enumerate(observed)] if observed is not None else None),
+                    "early_citations_total": int(sum(observed)) if observed is not None else None,
+                    "early_citation_peer_percentile": round(float(feature_values[10]) * 100, 2),
+                    "early_citation_peer_zscore": round(float(feature_values[11]), 3),
+                    "early_peer_reference_level": early_reference_level,
+                    "early_peer_reference_n": early_reference_count,
+                    "reference_count": int(ref_count),
+                    "author_count": len(authorships),
+                    "author_count_used": bool(getattr(fitted_features, "use_author_count", True)),
+                    "title_word_count": len(str(title or "").split()),
+                    "primary_field_in_training_vocabulary": str(primary_field or "Unknown") in getattr(fitted_features, "fields", [])
+                }
             }
             if self.graph_predictor is not None:
                 probs = self.graph_predictor.predict([forecast_record])[0]
@@ -462,40 +503,55 @@ class ModelInferenceService:
         window_end = pub_year + 5
         current_year = datetime.now(timezone.utc).year
         complete_through = current_year - 1
-        has_gt = (window_end <= complete_through)
-        if self.forecast_bundle is not None and self.forecast_bundle.get("evaluation_reference"):
-            known_outcome = bool(self.df_works["work_id"].astype(str).str.endswith(work_id).any())
-            has_gt = has_gt and known_outcome
+        from ml.features.forecast import observed_openalex_outcome_window
+        verified_window = raw_work.get("_scigraph_verified_outcome_window") or {}
+        if verified_window.get("start_year") == window_start and verified_window.get("end_year") == window_end:
+            openalex_observed_window = sum(
+                max(0, int(item.get("cited_by_count", 0)))
+                for item in verified_window.get("counts_by_year", [])
+                if isinstance(item, dict) and window_start <= int(item.get("year", 0)) <= window_end
+            )
+            openalex_outcome_source = "OpenAlex works that cite this paper, grouped by publication year"
+        else:
+            openalex_observed_window = observed_openalex_outcome_window(
+                raw_work.get("counts_by_year"), window_start, window_end, current_year
+            )
+            openalex_outcome_source = "OpenAlex counts_by_year"
+        stored_rows = self.df_works[self.df_works["work_id"].astype(str).str.endswith(work_id)] if self.df_works is not None else None
+        stored_member = stored_rows is not None and len(stored_rows) > 0
+        paper_split = ("train" if 2012 <= pub_year <= 2016 else "val" if pub_year == 2017 else "test" if 2018 <= pub_year <= 2020 else "external") if stored_member else "external"
+        stored_outcome = bool(
+            stored_member
+            and "future_citations_5y" in stored_rows.columns
+            and pd.notnull(stored_rows.iloc[0].get("future_citations_5y"))
+        )
+        has_gt = window_end <= complete_through and (stored_outcome or openalex_observed_window is not None)
 
         threshold_info = self.get_cohort_threshold(primary_field, pub_year)
         p50 = threshold_info["p50"]
         p90 = threshold_info["p90"]
 
         if has_gt:
-            actual_window = sum(
-                c.get("cited_by_count", 0)
-                for c in counts_by_year
-                if isinstance(c, dict) and window_start <= c.get("year", 0) <= window_end
-            )
+            clean_wid = str(work_id).split("/")[-1]
+            stored_rows = self.df_works[self.df_works["work_id"].astype(str).str.endswith(clean_wid)] if self.df_works is not None else None
+            stored_row = stored_rows.iloc[0] if stored_rows is not None and len(stored_rows) > 0 else None
+            has_stored_count = stored_row is not None and pd.notnull(stored_row.get("future_citations_5y"))
+            has_stored_class = stored_row is not None and pd.notnull(stored_row.get("impact_class"))
+            if has_stored_count:
+                actual_window = int(stored_row["future_citations_5y"])
+                count_provenance = "stored outcome from model evaluation corpus"
+            else:
+                actual_window = int(openalex_observed_window)
+                count_provenance = f"{openalex_outcome_source}; external post-hoc outcome"
             actual_log = float(np.log1p(actual_window))
             pred_log = float(pred_log_cits) if pred_log_cits is not None else None
             err_abs = float(abs(pred_future_cits - actual_window)) if pred_future_cits is not None else None
             err_log = float(abs(pred_log - actual_log)) if pred_log is not None else None
 
-            clean_wid = str(work_id).split("/")[-1]
-            stored_rows = self.df_works[self.df_works["work_id"].astype(str).str.endswith(clean_wid)] if self.df_works is not None else None
-            if stored_rows is not None and len(stored_rows) > 0 and "impact_class" in stored_rows.columns and pd.notnull(stored_rows.iloc[0]["impact_class"]):
-                actual_cls = int(stored_rows.iloc[0]["impact_class"])
+            if has_stored_count and has_stored_class:
+                actual_cls = int(stored_row["impact_class"])
                 actual_lbl = label_map[actual_cls]
-                provenance_str = "stored outcome from selected model evaluation corpus" if self.forecast_bundle is not None else "stored outcome from original works.parquet corpus"
-                if pd.notnull(stored_rows.iloc[0].get("future_citations_5y")):
-                    actual_window = int(stored_rows.iloc[0]["future_citations_5y"])
-                    actual_log = float(np.log1p(actual_window))
-                    err_abs = abs(pred_future_cits-actual_window) if pred_future_cits is not None else None
-                    err_log = abs(pred_log-actual_log) if pred_log is not None else None
-                if not counts_by_year and "future_citations_5y" in stored_rows.columns and pd.notnull(stored_rows.iloc[0]["future_citations_5y"]):
-                    actual_window = int(stored_rows.iloc[0]["future_citations_5y"])
-                    actual_log = float(np.log1p(actual_window))
+                provenance_str = count_provenance
             else:
                 if actual_window < p50:
                     actual_cls = 0
@@ -506,7 +562,7 @@ class ModelInferenceService:
                 else:
                     actual_cls = 2
                     actual_lbl = "High (>=90th)"
-                provenance_str = "estimated using cohort thresholds from 2012-2017"
+                provenance_str = f"{count_provenance}; tier classified against sampled cohort thresholds"
 
             is_correct = bool(pred_cls == actual_cls)
 
@@ -545,6 +601,9 @@ class ModelInferenceService:
                 "cohort_percentile": round(pct, 1),
                 "provenance": provenance_str,
                 "class_provenance": provenance_str,
+                "verification_scope": ("external_openalex_posthoc" if not has_stored_count else "heldout_test" if paper_split == "test" else "training_or_validation" if paper_split in {"train", "val"} else "external_openalex_posthoc"),
+                "accuracy_interpretation": "One paper's retrospective outcome is not a measure of model accuracy.",
+                "openalex_updated_date": raw_work.get("updated_date") if not has_stored_count else None,
             }
         else:
             backtest = {
@@ -565,10 +624,12 @@ class ModelInferenceService:
                 "error_abs": None,
                 "error_log": None,
                 "absolute_error_log_citations": None,
-                "warning": "No verified cohort outcome in the model's evaluation corpus" if window_end <= complete_through else f"Evaluation window ({window_start}..{window_end}) has not closed yet (complete through {complete_through})",
+                "warning": raw_work.get("_scigraph_history_lookup_warning") or ("No verified mature outcome is available for this paper" if window_end <= complete_through else f"Evaluation window ({window_start}..{window_end}) has not closed yet (complete through {complete_through})"),
                 "threshold_provenance": threshold_info,
                 "cohort_percentile": None,
                 "provenance": "openalex | model | computed",
+                "verification_scope": "external_openalex_posthoc" if paper_split == "external" else "training_or_validation" if paper_split in {"train", "val"} else "heldout_test",
+                "accuracy_interpretation": "No paper-level verdict is available without a complete observed outcome window.",
             }
 
         import math
@@ -632,6 +693,8 @@ class ModelInferenceService:
             reliability_reasons.append("matching_field_year_reference_unavailable")
         if graph_evidence is not None and not graph_evidence["neighbors"]:
             reliability_reasons.append("citation_neighborhood_unavailable")
+        if raw_work.get("_scigraph_history_lookup_warning"):
+            reliability_reasons.append("historical_citation_lookup_incomplete")
         if float(np.max(probs)) < .8:
             reliability_reasons.append("uncertain_classification")
         result_payload = {

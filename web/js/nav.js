@@ -5,15 +5,19 @@ let currentPredictionMode = 'M';
 
         function switchTab(viewId) {
             document.querySelectorAll('.view-pane').forEach(el => el.classList.remove('active'));
-            document.querySelectorAll('.nav-link').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.nav-link').forEach(el => {
+                el.classList.remove('active');
+                el.removeAttribute('aria-current');
+            });
 
             const targetView = document.getElementById(viewId);
             if (targetView) targetView.classList.add('active');
 
             const idMap = {
+                'viewManuscript': { link: 'tabLinkManuscript', title: 'Manuscript Review' },
                 'viewTeacherVerify': { link: 'tabLinkTeacherVerify', title: 'Verify Our Work' },
                 'viewPredictor': { link: 'tabLinkPredictor', title: 'Citation Impact Predictor' },
-                'viewTopicFeasibility': { link: 'tabLinkTopicFeasibility', title: 'Topic Feasibility & Success' },
+                'viewTopicFeasibility': { link: 'tabLinkTopicFeasibility', title: 'Topic Feasibility' },
                 'viewVerifyLab': { link: 'tabLinkVerify', title: 'Verification Lab' },
                 'viewAudit': { link: 'tabLinkAudit', title: 'Temporal & Leakage Audit' },
                 'viewBenchmarks': { link: 'tabLinkBenchmarks', title: 'Accuracy & Evidence' },
@@ -22,7 +26,10 @@ let currentPredictionMode = 'M';
 
             if (idMap[viewId]) {
                 const navLink = document.getElementById(idMap[viewId].link);
-                if (navLink) navLink.classList.add('active');
+                if (navLink) {
+                    navLink.classList.add('active');
+                    navLink.setAttribute('aria-current', 'page');
+                }
                 safeSetText('activeBreadcrumb', idMap[viewId].title);
             }
 

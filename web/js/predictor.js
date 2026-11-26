@@ -28,7 +28,7 @@ function renderHistoricalReplay(data) {
     const start = bt.window_start ?? Number(data.cutoff_year) + 1;
     const end = bt.window_end ?? Number(data.publication_year) + 5;
     safeSetText('replayTimeline', `Inputs: ${data.publication_year}–${data.cutoff_year} (publication year plus two calendar years). Outcome: ${start}–${end}. Later citation counts are excluded from forecast inputs.`);
-    const membership = data.split === 'test' ? 'Held-out test paper: not used to fit the selected model.' : data.split === 'train' ? 'Training paper: this example cannot demonstrate unseen-paper accuracy.' : data.split === 'val' ? 'Validation paper: used for selection or calibration, not an independent test.' : 'Outside the evaluated corpus: independent outcome verification may be unavailable.';
+    const membership = data.split === 'test' ? 'Held-out test record: not used to fit the selected classifier. This remains a retrospective development benchmark.' : data.split === 'train' ? 'Training record: this example cannot demonstrate unseen-paper performance.' : data.split === 'val' ? 'Validation record: used for selection or calibration, not an independent test.' : 'Outside the evaluated corpus: any observed outcome is a post-hoc OpenAlex check, not a held-out test.';
     safeSetText('replayMembership', membership);
     safeSetText('replayPrediction', peerTierLabel(data.predicted_label || data.predicted_impact_label || 'Unavailable'));
     const probs = data.calibrated_probabilities || {};
@@ -53,13 +53,20 @@ function renderHistoricalReplay(data) {
     }
     safeSetText('replayActualTier', verified ? peerTierLabel(bt.actual_label) : '');
     const thresholds = bt.threshold_provenance || {};
-    const matching = thresholds.cohort_level === 'model_sample_field_year' || thresholds.cohort_level === 'field_year';
-    safeSetText('replayThresholds', verified && matching && Number.isFinite(thresholds.p50) && Number.isFinite(thresholds.p90)
-        ? `Comparison group: ${data.primary_field || 'field'} works published in ${data.publication_year}${thresholds.n ? ` · ${thresholds.n.toLocaleString()} sampled works` : ''}. Outcome window ${start}–${end}: peer median ${thresholds.p50} citations; top-tier threshold ${thresholds.p90}. Lower tier: below ${thresholds.p50}; middle tier: at least ${thresholds.p50} and below ${thresholds.p90}; top tier: at least ${thresholds.p90}. Small counts can rank in the middle when peers also receive few citations. Ties share a tier, so tier sizes need not equal exact percentile bands.`
-        : verified ? 'Matching field/year thresholds unavailable; do not interpret this category as an absolute citation-count band.' : '');
+    const thresholdScope = {
+        model_sample_field_year: 'model sample · same field and publication year',
+        field_year: 'same field and publication year', field: 'field-level fallback · publication year differs',
+        year: 'year-level fallback · field differs', global: 'global fallback', empirical_mean: 'mean threshold fallback'
+    }[thresholds.cohort_level] || 'comparison group unavailable';
+    safeSetText('replayThresholds', verified && Number.isFinite(thresholds.p50) && Number.isFinite(thresholds.p90)
+        ? `Comparison group: ${data.primary_field || 'unknown field'} · ${data.publication_year} · ${thresholdScope}${thresholds.n ? ` · n=${thresholds.n.toLocaleString()}` : ''}. Outcome window ${start}–${end}: median ${thresholds.p50} citations; top-tier cutoff ${thresholds.p90}. Lower < ${thresholds.p50}; middle ${thresholds.p50}–<${thresholds.p90}; top ≥ ${thresholds.p90}. Ties share a tier.`
+        : verified ? 'No usable comparison thresholds; the recorded citation count is shown without a peer-tier verdict.' : '');
     safeSetText('replayActualCount', verified ? `${fmtNum(bt.actual_citations_window)} recorded citations during ${start}–${end}. Window total, not lifetime citations.` : '');
-    safeSetText('replayVerdict', verified ? (bt.is_correct_class === true ? 'Matched: predicted and recorded citation tiers agree.' : bt.is_correct_class === false ? 'Did not match: predicted and recorded citation tiers differ.' : 'Match status unavailable.') : '');
-    safeSetText('replaySource', verified ? `Source: ${bt.class_provenance || bt.provenance || 'Evaluation corpus'}. Stored snapshot; the live record can change.` : '');
+    const onePaperCaveat = bt.verification_scope === 'external_openalex_posthoc'
+        ? ' External post-hoc check, not part of test accuracy.'
+        : ' A single paper is not a model accuracy estimate.';
+    safeSetText('replayVerdict', verified ? `${bt.is_correct_class === true ? 'Matched: predicted and recorded citation tiers agree.' : bt.is_correct_class === false ? 'Did not match: predicted and recorded citation tiers differ.' : 'Match status unavailable.'}${onePaperCaveat}` : '');
+    safeSetText('replaySource', verified ? `Source: ${bt.class_provenance || bt.provenance || 'Evaluation corpus'}${bt.openalex_updated_date ? ` · OpenAlex record updated ${bt.openalex_updated_date}` : ''}. Citation records may change.` : '');
     const source = document.getElementById('replaySourceLink');
     const cleanId = String(data.paper_id || '').split('/').pop();
     if (source) { source.hidden = !/^W\d+$/.test(cleanId); source.href = /^W\d+$/.test(cleanId) ? `https://openalex.org/${cleanId}` : '#'; }
@@ -70,6 +77,60 @@ function renderHistoricalReplay(data) {
         const url = URL.createObjectURL(new Blob([JSON.stringify(record,null,2)], {type:'application/json'}));
         const a = document.createElement('a'); a.href = url; a.download = `scigraph-verification-${cleanId || 'paper'}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url),1000);
     };
+}
+
+function renderPaperFieldEvidence(data, evidence) {
+    const host = document.getElementById('paperFieldFacts');
+    if (!host) return;
+    host.replaceChildren();
+    const facts = data.model_insights?.input_facts || {};
+    const thresholds = data.backtest?.threshold_provenance || {};
+    const years = facts.citation_counts_by_year;
+    const yearlyText = Array.isArray(years) && years.length
+        ? years.map(item => `${item.year}: ${fmtNum(item.count)}`).join(' · ')
+        : 'Annual history unavailable';
+    const referenceScope = {
+        field_year: 'same field + publication year',
+        field_training_fallback: 'training history from this field; year not matched',
+        global_training_fallback: 'global training reference; field not matched'
+    }[facts.early_peer_reference_level] || 'reference cohort unavailable';
+    const percentileText = Number.isFinite(facts.early_citation_peer_percentile)
+        ? `${facts.early_citation_peer_percentile.toFixed(1)}th percentile · n=${Number(facts.early_peer_reference_n || 0).toLocaleString()} · ${referenceScope}`
+        : 'Not measured';
+    const thresholdScope = {
+        model_sample_field_year: 'sampled field + publication year', field_year: 'field + publication year',
+        field: 'field fallback', year: 'year fallback', global: 'global fallback', empirical_mean: 'mean fallback'
+    }[thresholds.cohort_level] || 'unavailable';
+    const thresholdSample = Number.isFinite(thresholds.n) ? ` · n=${Number(thresholds.n).toLocaleString()}` : '';
+    const thresholdText = Number.isFinite(thresholds.p50) && Number.isFinite(thresholds.p90)
+        ? `median ${fmtNum(thresholds.p50)} · top-tier cutoff ${fmtNum(thresholds.p90)} citations${thresholdSample} · ${thresholdScope}`
+        : 'No cohort thresholds available';
+
+    const fieldScores = evidence?.primary?.by_field || {};
+    const fieldResult = fieldScores[data.primary_field];
+    const perClass = fieldResult?.per_class || {};
+    const fieldN = Object.entries(perClass).filter(([key]) => /^\d+$/.test(key)).reduce((sum, [, item]) => sum + Number(item.support || 0), 0);
+    const fieldAccuracy = Number.isFinite(fieldResult?.accuracy)
+        ? `${(fieldResult.accuracy * 100).toFixed(1)}% accuracy · n=${fieldN.toLocaleString()} · 2020 held-out field cohort`
+        : 'No matching field-level test result';
+
+    const values = [
+        ['OpenAlex primary field', data.primary_field || 'Not assigned', `Topic: ${data.primary_topic || 'Not assigned'}`],
+        ['Model input window', `${data.publication_year}–${data.cutoff_year}`, `Recorded early citations: ${yearlyText}`],
+        ['Early citation standing', percentileText, facts.primary_field_in_training_vocabulary === false ? 'This field was not in the model training vocabulary.' : 'Used as a field-relative early-count input.'],
+        ['Future citation peer cutoffs', thresholdText, `Outcome window: ${Number(data.publication_year) + 3}–${Number(data.publication_year) + 5}`],
+        ['Historical accuracy in this field', fieldAccuracy, Number.isFinite(fieldResult?.macro_f1) ? `Macro-F1: ${(fieldResult.macro_f1 * 100).toFixed(1)}%` : 'Field was outside measured test fields.']
+    ];
+    for (const [labelText, valueText, detailText] of values) {
+        const card = document.createElement('article'); card.className = 'paper-field-fact';
+        const label = document.createElement('span'); label.className = 'paper-field-label'; label.textContent = labelText;
+        const value = document.createElement('strong'); value.textContent = valueText;
+        const detail = document.createElement('small'); detail.textContent = detailText;
+        card.append(label, value, detail); host.appendChild(card);
+    }
+    safeSetText('paperFieldAccuracyNote', fieldResult
+        ? 'Field accuracy is measured on sampled 2020 papers in this broad OpenAlex field. It is a historical group score, not the probability that this individual paper will succeed.'
+        : 'No field-specific validation score is available for this paper’s field. The overall benchmark covers five broad fields and should not be assumed to transfer to an unmeasured field.');
 }
 
 function loadSample(id) {
@@ -127,7 +188,7 @@ async function runPrediction() {
         if (skeleton) skeleton.style.display = 'none';
         if (loader) loader.style.display = 'none';
         renderPrediction(data);
-        document.getElementById('historicalReplay')?.scrollIntoView({behavior:'smooth', block:'start'});
+        document.getElementById('paperFieldEvidencePanel')?.scrollIntoView({behavior:'smooth', block:'start'});
     } catch (err) {
         console.error('Network error connecting to API:', err);
         if (skeleton) skeleton.style.display = 'none';
@@ -243,6 +304,8 @@ function renderSplineWave(points, cutoffYear, pubYear) {
 }
 
 function renderPrediction(data) {
+    window.scigraphCurrentPaperPrediction = data;
+    renderPaperFieldEvidence(data, window.scigraphForecastEvidence || null);
     const empty = document.getElementById('predictionEmptyState');
     if (empty) empty.style.display = 'none';
     const skeleton = document.getElementById('predictionSkeletonArea');
@@ -255,7 +318,7 @@ function renderPrediction(data) {
     safeSetText('resPubYear', data.publication_year || '—');
     safeSetText('resCutoffYear', data.cutoff_year || (data.publication_year ? (data.publication_year + 2) : '—'));
     safeSetText('resCutoffCits', fmtNum(cutoffCount(data)));
-    safeSetText('resSplitStatus', data.in_train_split ? 'Training Split (2012–2016)' : 'Held-Out Blind Test');
+    safeSetText('resSplitStatus', data.split === 'test' ? 'Held-Out Test Sample' : data.split === 'val' ? 'Validation Sample' : data.split === 'train' ? 'Training Sample' : 'Outside Benchmark');
 
     // OpenAlex Link
     const cleanId = (data.paper_id || '').split('/').pop();

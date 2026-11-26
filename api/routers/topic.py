@@ -1,8 +1,8 @@
-"""FastAPI Router for Topic Feasibility & Research Success Rate Exploration (WP10).
+"""FastAPI router for research-landscape exploration.
 
 Provides endpoints to:
 1. Explore any keyword or research field across live OpenAlex, SCImago, and CORE data.
-2. Calculate composite scientometric success rate, 3-year publication CAGR, and venue accessibility.
+2. Return observed publication growth, citation attention, ranked venues, and access rates.
 3. Deliver deep Gemini Intelligence (Mode G) with concrete novel research gaps, methodologies, and common pitfalls.
 4. Retrieve curated preset topics for instant one-click analysis.
 """
@@ -19,10 +19,10 @@ router = APIRouter(prefix="/api/v1/topic", tags=["Topic Feasibility"])
 
 PRESET_TOPICS = [
     {
-        "id": "gnn_drug",
+            "id": "gnn_drug",
         "title": "Graph Neural Networks for Drug Discovery",
         "field": "Computer Science / Bioengineering",
-        "badge": "High Viability"
+        "badge": "Research area"
     },
     {
         "id": "multimodal_llm",
@@ -34,7 +34,7 @@ PRESET_TOPICS = [
         "id": "fed_health",
         "title": "Federated Learning in Healthcare",
         "field": "Computer Science / Medicine",
-        "badge": "High Viability"
+        "badge": "Research area"
     },
     {
         "id": "quantum_qec",
@@ -52,7 +52,7 @@ PRESET_TOPICS = [
         "id": "perovskite",
         "title": "Perovskite Solar Cells Degradation",
         "field": "Materials Science / Energy",
-        "badge": "High Citation Yield"
+        "badge": "Research area"
     },
     {
         "id": "rlhf",
@@ -83,7 +83,7 @@ async def explore_topic(
     query: str = Query(..., min_length=2, description="Research keyword, topic, or field to evaluate"),
     mode: Literal["M", "G"] = Query("M", description="Engine mode: M (Scientometrics) or G (Gemini Intelligence)")
 ) -> Dict[str, Any]:
-    """Explores multi-source research viability, success rate, and strategic gaps for a keyword."""
+    """Summarize live research activity and generate candidate research directions."""
     clean_q = query.strip()
     if not clean_q:
         raise HTTPException(status_code=400, detail="Query keyword cannot be empty.")

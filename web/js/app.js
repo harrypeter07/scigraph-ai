@@ -2,6 +2,7 @@
 
 async function loadViewTemplates() {
     const viewList = [
+        'manuscript.html',
         'predictor.html',
         'teacher_verify.html',
         'verify_lab.html',
@@ -17,9 +18,9 @@ async function loadViewTemplates() {
     try {
         const responses = await Promise.all(
             viewList.map(async (v) => {
-                let res = await fetch(`/views/${v}?v=20261020-measurements6`);
+                let res = await fetch(`/views/${v}?v=manuscript1`);
                 if (!res.ok) {
-                    res = await fetch(`/static/views/${v}?v=20261020-measurements6`);
+                    res = await fetch(`/static/views/${v}?v=manuscript1`);
                 }
                 if (!res.ok) throw new Error(`HTTP ${res.status} fetching view ${v}`);
                 return res.text();
@@ -46,6 +47,7 @@ async function loadViewTemplates() {
 window.addEventListener('DOMContentLoaded', async () => {
     // 1. Asynchronously load all modular view templates into the workspace container
     await loadViewTemplates();
+    initializeManuscript();
     if (typeof loadForecastEvidence === 'function') loadForecastEvidence();
     document.getElementById('paperInput')?.addEventListener('keydown', event => { if (event.key === 'Enter') runPrediction(); });
     

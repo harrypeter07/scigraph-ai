@@ -89,6 +89,9 @@ class BacktestComparison(BaseModel):
     cohort_percentile: Optional[float] = None
     provenance: str = "openalex | model | computed"
     class_provenance: Optional[str] = None
+    verification_scope: Optional[Literal["heldout_test", "training_or_validation", "external_openalex_posthoc"]] = None
+    accuracy_interpretation: Optional[str] = None
+    openalex_updated_date: Optional[str] = None
 
 
 class FeatureAttribution(BaseModel):

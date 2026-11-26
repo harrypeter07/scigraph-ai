@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SciGraph AI 2.0 — Scientific Citation Trajectory Forecasting</title>
+    <title>SciGraph | Manuscript Review & Research Analysis</title>
     <link rel="icon" href="/favicon.ico" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="/css/dashboard_widgets.css?v=20261020-measurements6">
     <link rel="stylesheet" href="/css/topic.css?v=20261020-measurements6">
     <link rel="stylesheet" href="/css/evidence.css?v=20261020-measurements6">
+    <link rel="stylesheet" href="/css/manuscript.css?v=1">
 </head>
 <body>
 
@@ -39,53 +40,30 @@
                         </svg>
                     </div>
                     <div class="brand-text-block">
-                        <div class="brand-name">SciGraph <span class="brand-badge" style="background: rgba(139,92,246,0.2); color: #A78BFA; border-color: rgba(139,92,246,0.3);">2.4 PRO</span></div>
-                        <div class="brand-tagline">Citation Trajectory Forecasting</div>
+                        <div class="brand-name">SciGraph</div>
+                        <div class="brand-tagline">Research workspace</div>
                     </div>
                 </div>
             </div>
 
-            <nav class="sidebar-nav">
-                <div class="nav-category">Research Lab</div>
-                <a class="nav-link active" onclick="switchTab('viewPredictor')" id="tabLinkPredictor">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                    <span>Citation Predictor</span>
-                </a>
-
-                <div class="nav-category" style="margin-top: 0.5rem;">Validation &amp; Audit</div>
-                <a class="nav-link" onclick="switchTab('viewTeacherVerify')" id="tabLinkTeacherVerify">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                    <span>Held-Out Verification Lab</span>
-                </a>
-                <a class="nav-link" onclick="switchTab('viewAudit')" id="tabLinkAudit">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                    <span>Temporal &amp; Leakage Audit</span>
-                </a>
-
-                <div class="nav-category" style="margin-top: 0.5rem;">Empirical Benchmarks</div>
-                <a class="nav-link" onclick="switchTab('viewBenchmarks')" id="tabLinkBenchmarks">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
-                    <span>Accuracy &amp; Evidence</span>
-                </a>
-                <a class="nav-link" onclick="switchTab('viewCompare')" id="tabLinkCompare">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="16" y1="3" x2="16" y2="21"></line><line x1="8" y1="3" x2="8" y2="21"></line><line x1="12" y1="8" x2="21" y2="8"></line><line x1="3" y1="16" x2="12" y2="16"></line></svg>
-                    <span>Paper Comparison</span>
-                </a>
-
-                <div class="nav-category" style="margin-top: 0.5rem;">Strategy &amp; Feasibility</div>
-                <a class="nav-link" onclick="switchTab('viewTopicFeasibility')" id="tabLinkTopicFeasibility">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
-                    <span>Topic Feasibility &amp; Success</span>
-                </a>
+            <nav class="sidebar-nav" aria-label="Workspace">
+                <div class="nav-category">Research</div>
+                <button type="button" class="nav-link active" aria-current="page" onclick="switchTab('viewManuscript')" id="tabLinkManuscript">Manuscript Review</button>
+                <button type="button" class="nav-link" onclick="switchTab('viewPredictor')" id="tabLinkPredictor">Published Paper Forecast</button>
+                <button type="button" class="nav-link" onclick="switchTab('viewCompare')" id="tabLinkCompare">Paper Comparison</button>
+                <button type="button" class="nav-link" onclick="switchTab('viewTopicFeasibility')" id="tabLinkTopicFeasibility">Topic Feasibility</button>
+                <div class="nav-category">Model validation</div>
+                <button type="button" class="nav-link" onclick="switchTab('viewTeacherVerify')" id="tabLinkTeacherVerify">Held-Out Verification</button>
+                <button type="button" class="nav-link" onclick="switchTab('viewAudit')" id="tabLinkAudit">Temporal &amp; Leakage Audit</button>
+                <button type="button" class="nav-link" onclick="switchTab('viewBenchmarks')" id="tabLinkBenchmarks">Accuracy &amp; Evidence</button>
             </nav>
         </div>
 
         <div class="sidebar-footer">
             <div class="provenance-card">
-                <div id="sidebarRuntime" class="runtime-label">Checking runtime…</div>
-                <div class="telemetry-meta" id="sidebarModel">Evaluation evidence</div>
-                <div class="telemetry-meta" id="sidebarCorpus">Loading corpus…</div>
-                <div class="telemetry-sub" id="sidebarEvaluation">Measured results, with limitations.</div>
+                <div class="runtime-label">Open research sources</div>
+                <div class="telemetry-meta">OpenAlex · Crossref</div>
+                <div class="telemetry-sub">Forecasts reflect citation patterns, not publication acceptance.</div>
             </div>
         </div>
     </aside>
@@ -103,32 +81,12 @@
                 <div class="topbar-breadcrumbs">
                     <span>Workspace</span>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                    <strong id="activeBreadcrumb">Citation Impact Predictor</strong>
+                    <strong id="activeBreadcrumb">Manuscript Review</strong>
                 </div>
             </div>
 
-            <!-- Center Pill Navigation Tabs (Matching Reference Dashboard) -->
-            <div class="topbar-center-pills">
-                <button type="button" class="topbar-pill-btn active" id="pillPredictor" onclick="switchTab('viewPredictor')">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
-                    <span>Overview</span>
-                </button>
-                <button type="button" class="topbar-pill-btn" id="pillTeacher" onclick="switchTab('viewTeacherVerify')">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-                    <span>Verification</span>
-                </button>
-                <button type="button" class="topbar-pill-btn" id="pillAudit" onclick="switchTab('viewAudit')">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                    <span>Audit</span>
-                </button>
-                <button type="button" class="topbar-pill-btn" id="pillTopic" onclick="switchTab('viewTopicFeasibility')">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
-                    <span>Topics</span>
-                </button>
-            </div>
-
             <div class="topbar-actions">
-                <button type="button" class="evidence-header-link" onclick="switchTab('viewBenchmarks')" aria-label="View current accuracy and evaluation evidence"><span>2020 test</span><strong id="topbarHeldoutAcc">—</strong> ↗</button>
+                <button type="button" class="evidence-header-link" onclick="switchTab('viewBenchmarks')">Model evidence ↗</button>
             </div>
         </header>
 
@@ -142,13 +100,14 @@
 
     <!-- Modular Application Client Scripts -->
     <script src="/js/utils.js?v=20261020-measurements6"></script>
-    <script src="/js/nav.js?v=20261020-measurements6"></script>
+    <script src="/js/nav.js?v=manuscript1"></script>
     <script src="/js/graph.js?v=20261020-measurements6"></script>
     <script src="/js/predictor.js?v=20261020-measurements6"></script>
     <script src="/js/teacher.js?v=20261020-measurements6"></script>
-    <script src="/js/topic.js?v=20261020-measurements6"></script>
+    <script src="/js/topic.js?v=landscape1"></script>
     <script src="/js/audit_compare.js?v=20261020-measurements6"></script>
     <script src="/js/evidence.js?v=20261020-measurements6"></script>
-    <script src="/js/app.js?v=20261020-measurements6"></script>
+    <script src="/js/manuscript.js?v=1"></script>
+    <script src="/js/app.js?v=manuscript1"></script>
 </body>
 </html>

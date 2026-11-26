@@ -32,12 +32,14 @@ from ml.inference_service import inference_service
 from api.routers.paper import router as paper_router
 from api.routers.verification import router as verify_router
 from api.routers.topic import router as topic_router
+from api.routers.manuscript import router as manuscript_router
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 )
 logger = logging.getLogger("scigraph.api.main")
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 @asynccontextmanager
@@ -80,6 +82,7 @@ app.include_router(paper_router, prefix="/api/v1/papers")
 app.include_router(paper_router, prefix="/api/v1/paper")
 app.include_router(verify_router, prefix="/api/v1/verify")
 app.include_router(topic_router)
+app.include_router(manuscript_router)
 
 
 _cached_splits = None

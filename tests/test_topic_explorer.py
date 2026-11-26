@@ -1,4 +1,4 @@
-"""Unit and integration tests for Topic Feasibility & Research Success Rate Explorer."""
+"""Unit and integration tests for the research-landscape explorer."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,7 +24,11 @@ def test_topic_explore_mode_m():
     assert data["mode"] == "M"
     assert "topic_info" in data
     assert "feasibility_metrics" in data
-    assert 0 <= data["feasibility_metrics"]["success_rate_pct"] <= 100
+    metrics = data["feasibility_metrics"]
+    assert "success_rate_pct" not in metrics
+    assert metrics["interpretation"].startswith("Descriptive")
+    assert "research_landscape" in metrics
+    assert all("observed_value" in signal for signal in metrics["pillars"].values())
     assert "pillars" in data["feasibility_metrics"]
     assert "top_venues" in data
     assert "seminal_papers" in data

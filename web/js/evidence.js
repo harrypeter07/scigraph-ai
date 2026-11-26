@@ -17,6 +17,7 @@ function evidenceCell(row, value) {
 }
 
 function renderForecastEvidence(data) {
+    window.scigraphForecastEvidence = data;
     const primary = data.primary;
     if (!primary || typeof primary.accuracy !== 'number' || !primary.n) throw new Error('Evaluation report is incomplete.');
     const ci = Array.isArray(primary.accuracy_ci95) ? primary.accuracy_ci95.map(evidencePercent).join(' – ') : 'Unavailable';
@@ -66,7 +67,11 @@ function renderForecastEvidence(data) {
             label.append(title, score);
             const track = document.createElement('div'); track.className = 'field-track';
             const bar = document.createElement('div'); bar.className = 'field-fill'; bar.style.width = `${Math.min(100, Math.max(0, result.accuracy*100))}%`;
-            track.appendChild(bar); item.append(label, track); fields.appendChild(item);
+            track.appendChild(bar);
+            const support = Object.entries(result.per_class || {}).filter(([key]) => /^\d+$/.test(key)).reduce((sum, [, value]) => sum + Number(value.support || 0), 0);
+            const meta = document.createElement('small'); meta.className = 'field-meta';
+            meta.textContent = `2020 test sample · n=${evidenceNumber(support)} · macro-F1 ${evidenceF1(result.macro_f1)}`;
+            item.append(label, track, meta); fields.appendChild(item);
         });
     }
     const classes = document.getElementById('evidenceClassRows');
@@ -148,6 +153,9 @@ async function loadForecastEvidence() {
                         const link = document.getElementById('evidenceDownload'); if (link) link.href = url;
                     }
                     renderForecastEvidence(data);
+                    if (window.scigraphCurrentPaperPrediction && typeof renderPaperFieldEvidence === 'function') {
+                        renderPaperFieldEvidence(window.scigraphCurrentPaperPrediction, data);
+                    }
                     return data;
                 } catch (error) { /* Try the published snapshot without claiming runtime verification. */ }
             }

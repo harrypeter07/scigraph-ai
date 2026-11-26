@@ -1,9 +1,8 @@
             <section id="viewTopicFeasibility" class="view-pane">
                 <div class="content-header">
-                    <h1 class="page-title">Topic Feasibility & Research Success Explorer</h1>
+                    <h1 class="page-title">Explore the Research Landscape</h1>
                     <p class="page-description">
-                        Scientometric validation & AI strategic planning before writing your research paper.
-                        Crawls OpenAlex, SCImago, and DOAJ to evaluate publication momentum, citation cohorts, and Q1 venue access, augmented with Gemini Intelligence to surface novel research gaps.
+                        Compare search-matched publication volume, recent citation counts, venue rankings, and open-access records. Use the manuscript review for page-level analysis and revision guidance.
                     </p>
                 </div>
 
@@ -24,8 +23,8 @@
 
                         <div class="topic-search-wrap" style="margin-top: 0.85rem;">
                             <input type="text" id="topicSearchInput" class="topic-input" onkeydown="if(event.key==='Enter') evaluateTopicFromInput()" placeholder="Enter keyword or topic (e.g. Graph Neural Networks for Drug Discovery, Quantum Error Correction, Multimodal LLM)..." />
-                            <button type="button" class="btn btn-primary" id="btnEvaluateTopic" onclick="evaluateTopicFromInput()" style="padding: 0.65rem 1.25rem;">
-                                Evaluate Feasibility
+                                <button type="button" class="btn btn-primary" id="btnEvaluateTopic" onclick="evaluateTopicFromInput()" style="padding: 0.65rem 1.25rem;">
+                                Explore Topic
                             </button>
                         </div>
 
@@ -47,8 +46,8 @@
                     <!-- Loading State -->
                     <div id="topicLoadingCard" class="editorial-card span-12" style="display: none; text-align: center; padding: 2.5rem 1rem;">
                         <div class="spinner" style="margin: 0 auto 1rem; width: 28px; height: 28px; border: 3px solid rgba(36,107,80,0.2); border-top-color: var(--accent-forest); border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
-                        <div style="font-size: 0.95rem; font-weight: 600; color: var(--text-ink);">Crawling Multi-Source Scientometric Datasets...</div>
-                        <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.35rem;">Querying OpenAlex topic taxonomy, 5-year yearly volumes, SCImago Q1/Q2 quartiles, and generating Gemini strategic advice.</div>
+                        <div style="font-size: 0.95rem; font-weight: 600; color: var(--text-ink);">Checking research sources…</div>
+                        <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.35rem;">Loading OpenAlex search results and available venue ranking records.</div>
                     </div>
 
                     <!-- Error State -->
@@ -69,9 +68,9 @@
                             <div class="editorial-card span-12" style="padding: 1.5rem;">
                                 <div class="topic-score-card">
                                     <div class="topic-rate-dial">
-                                        <span style="font-size: 0.7rem; font-weight: 700; text-transform: uppercase; color: var(--text-tertiary); letter-spacing: 0.05em;">Research Success Index</span>
-                                        <div class="topic-rate-num" id="topicSuccessRateNum">--%</div>
-                                        <div class="topic-rate-tier" id="topicSuccessRateTier">Analyzing...</div>
+                                        <span style="font-size: 0.7rem; font-weight: 700; text-transform: uppercase; color: var(--text-tertiary); letter-spacing: 0.05em;">Observed literature trend</span>
+                                        <div class="topic-activity-label" id="topicActivityLabel">—</div>
+                                        <div class="topic-rate-tier" id="topicActivityDetail">Awaiting search</div>
                                         <span class="outcome-badge" id="topicFeasibilityBadge" style="margin-top: 0.5rem;">--</span>
                                     </div>
                                     <div>
@@ -83,18 +82,19 @@
                                         <p id="topicDescriptionText" style="font-size: 0.85rem; color: var(--text-secondary); margin: 0.5rem 0 0.85rem; line-height: 1.5;"></p>
                                         <div style="display: flex; gap: 1.5rem; flex-wrap: wrap; padding-top: 0.6rem; border-top: 1px solid var(--border-subtle); font-size: 0.82rem;">
                                             <div><span style="color: var(--text-tertiary);">Total Indexed Papers:</span> <strong id="topicTotalPapersVal" style="color: var(--text-ink);">--</strong></div>
-                                            <div><span style="color: var(--text-tertiary);">3-Year Publication CAGR:</span> <strong id="topicCagrVal" style="color: var(--accent-forest);">--%</strong></div>
+                                            <div><span style="color: var(--text-tertiary);">2021–2024 Work-Count CAGR:</span> <strong id="topicCagrVal" style="color: var(--accent-forest);">Unavailable</strong></div>
                                             <div><span style="color: var(--text-tertiary);">Market State:</span> <strong id="topicSaturationVal" style="color: var(--text-ink);">--</strong></div>
                                         </div>
                                     </div>
                                 </div>
+                                <p id="topicEvidenceStatus" class="topic-guidance-note" role="status" aria-live="polite"></p>
 
                                 <!-- 4 Quantitative Scientometric Pillars -->
                                 <div class="topic-pillar-grid">
                                     <div class="topic-pillar-box">
                                         <div class="topic-pillar-header">
                                             <span>Growth Velocity</span>
-                                            <span>Pillar 1</span>
+                                            <span>Indexed literature</span>
                                         </div>
                                         <div class="topic-pillar-score" id="pillarGrowthScore">--</div>
                                         <div class="topic-pillar-summary" id="pillarGrowthSummary">--</div>
@@ -102,7 +102,7 @@
                                     <div class="topic-pillar-box">
                                         <div class="topic-pillar-header">
                                             <span>Citation Intensity</span>
-                                            <span>Pillar 2</span>
+                                            <span>Recent papers</span>
                                         </div>
                                         <div class="topic-pillar-score" id="pillarCitationScore">--</div>
                                         <div class="topic-pillar-summary" id="pillarCitationSummary">--</div>
@@ -110,7 +110,7 @@
                                     <div class="topic-pillar-box">
                                         <div class="topic-pillar-header">
                                             <span>Venue Accessibility</span>
-                                            <span>Pillar 3</span>
+                                            <span>Ranked sources</span>
                                         </div>
                                         <div class="topic-pillar-score" id="pillarVenueScore">--</div>
                                         <div class="topic-pillar-summary" id="pillarVenueSummary">--</div>
@@ -118,7 +118,7 @@
                                     <div class="topic-pillar-box">
                                         <div class="topic-pillar-header">
                                             <span>Open Access Share</span>
-                                            <span>Pillar 4</span>
+                                            <span>Open access</span>
                                         </div>
                                         <div class="topic-pillar-score" id="pillarOAScore">--</div>
                                         <div class="topic-pillar-summary" id="pillarOASummary">--</div>
@@ -131,9 +131,9 @@
                                 <div class="card-header-flex">
                                     <div>
                                         <span class="card-kicker">Empirical Literature Velocity</span>
-                                        <h3 style="font-size: 1rem; margin: 0.15rem 0 0; font-family: var(--font-serif);">Annual Publication Volume Trajectory (2018–2026)</h3>
+                                        <h3 style="font-size: 1rem; margin: 0.15rem 0 0; font-family: var(--font-serif);">Indexed Publication Counts by Year</h3>
                                     </div>
-                                    <span style="font-size: 0.72rem; color: var(--text-tertiary); font-family: var(--font-mono);">Source: OpenAlex Works Corpus</span>
+                                    <span style="font-size: 0.72rem; color: var(--text-tertiary); font-family: var(--font-mono);">OpenAlex · current year may be incomplete</span>
                                 </div>
                                 <div class="trajectory-chart" id="topicTrajectoryBars">
                                     <!-- Populated dynamically -->
@@ -145,13 +145,13 @@
                                 <div class="card-header-flex">
                                     <div style="display: flex; align-items: center; gap: 0.5rem;">
                                         <span style="background: #2563EB; color: #FFFFFF; font-size: 0.68rem; font-weight: 700; padding: 2px 7px; border-radius: 4px;">GEMINI 2.5 FLASH</span>
-                                        <h3 style="font-size: 1rem; margin: 0; font-family: var(--font-serif); color: #1E293B;">Strategic Research Gaps & Publication Guidance</h3>
+                                        <h3 style="font-size: 1rem; margin: 0; font-family: var(--font-serif); color: #1E293B;">Candidate Research Questions & Methods</h3>
                                     </div>
                                     <span id="topicAnalysisModePill" class="pill-tag" style="background: #DBEAFE; color: #1E40AF; font-weight: 600;">Mode G Active</span>
                                 </div>
 
                                 <div style="margin-top: 0.85rem; padding: 0.85rem 1rem; background: #FFFFFF; border: 1px solid rgba(37,99,235,0.15); border-radius: 8px;">
-                                    <strong style="font-size: 0.82rem; color: #1E40AF; text-transform: uppercase; letter-spacing: 0.04em;">Executive Feasibility Appraisal</strong>
+                                    <strong style="font-size: 0.82rem; color: #1E40AF; text-transform: uppercase; letter-spacing: 0.04em;">Observed activity & evidence limits</strong>
                                     <p id="topicExecutiveSummaryText" style="font-size: 0.86rem; color: var(--text-ink); margin: 0.35rem 0 0; line-height: 1.55;"></p>
                                 </div>
 
@@ -159,7 +159,7 @@
                                     <!-- Novel Gaps -->
                                     <div>
                                         <h4 style="font-size: 0.84rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-ink); margin: 0 0 0.6rem; display: flex; align-items: center; gap: 0.4rem;">
-                                            <span>💡</span> High-Impact Novel Angles (Research Gaps)
+                                            <span>💡</span> Candidate Research Questions
                                         </h4>
                                         <div id="topicNovelGapsList"></div>
                                     </div>
@@ -172,10 +172,11 @@
                                         <div id="topicMethodsList" style="background: #FFFFFF; border: 1px solid var(--border-subtle); border-radius: 6px; padding: 0.85rem 1rem; margin-bottom: 1rem;"></div>
 
                                         <h4 style="font-size: 0.84rem; text-transform: uppercase; letter-spacing: 0.05em; color: #991B1B; margin: 0 0 0.6rem; display: flex; align-items: center; gap: 0.4rem;">
-                                            <span>⚠️</span> Common Rejection Pitfalls in this Field
+                                            <span>⚠️</span> Methodological Risks to Review
                                         </h4>
                                         <div id="topicPitfallsList" style="background: #FFF5F5; border: 1px solid #FED7D7; border-radius: 6px; padding: 0.85rem 1rem;"></div>
                                     </div>
+                                    <p class="topic-guidance-note">Gemini suggestions are hypotheses based on the listed metadata. Check the full papers and conduct a systematic literature search before describing a gap as novel.</p>
                                 </div>
                             </div>
 
@@ -183,8 +184,8 @@
                             <div class="editorial-card span-12">
                                 <div class="card-header-flex">
                                     <div>
-                                        <span class="card-kicker">Verified Outlets</span>
-                                        <h3 style="font-size: 1rem; margin: 0.15rem 0 0; font-family: var(--font-serif);">Top Publishing Venues for this Topic</h3>
+                                    <span class="card-kicker">Indexed sources</span>
+                                        <h3 style="font-size: 1rem; margin: 0.15rem 0 0; font-family: var(--font-serif);">Top venues and available rankings</h3>
                                     </div>
                                     <span style="font-size: 0.72rem; color: var(--text-tertiary);">Ranked by Topic Paper Volume with SCImago SJR & CORE Status</span>
                                 </div>

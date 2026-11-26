@@ -88,21 +88,45 @@ function updateNodeInspector(d) {
 }
 
 function renderMeasuredContributions(data) {
-    safeSetText('contributionsSummary', 'The selected forecast uses measured paper features below. Author identities, affiliations, and venue names in the relationship graph are descriptive context; they are not individual predictive inputs in this model.');
+    safeSetText('contributionsSummary', 'The selected forecast uses the recorded values below. The sensitivity column shows what happens when each input is replaced by its training median. Author identities, affiliations, and venue names in the relationship graph are descriptive context; they are not individual predictive inputs in this model.');
     const body = document.getElementById('measuredFeatureRows');
     if (body) {
         body.replaceChildren();
+        const facts = data.model_insights?.input_facts || {};
+        const annual = facts.citation_counts_by_year || [];
+        const yearValue = index => annual[index] ? `${Number(annual[index].count).toLocaleString()} citations (${annual[index].year})` : 'Unavailable';
         const features = (data.attributions || []).filter(a => /training_median_occlusion|training_mean_occlusion/.test(a.provenance || '')).slice(0, 10);
         for (const feature of features) {
             const row = document.createElement('tr');
             const labels = {log_early_citations:'Early citation total (log scale)',log_y0:'Publication-year citations (log scale)',log_y1:'Year +1 citations (log scale)',log_y2:'Year +2 citations (log scale)',field_early_percentile:'Early citation rank among field/year peers',field_early_zscore:'Early citations relative to peer average',log_references:'Reference count (log scale)',last_year_share:'Share of early citations received in year +2',acceleration:'Change in yearly citation growth',velocity:'Yearly citation growth',growth_ratio:'Early citation growth ratio',log_title_words:'Title length (log scale)',author_count:'Author count (when training coverage permits)'};
             const name = document.createElement('td'); name.textContent = labels[feature.feature_name] || feature.feature_name.replaceAll('_', ' ');
+            const observed = document.createElement('td');
+            const observedValues = {
+                log_early_citations: facts.early_citations_total == null ? 'Unavailable' : `${Number(facts.early_citations_total).toLocaleString()} citations through ${data.cutoff_year}`,
+                log_y0: yearValue(0), log_y1: yearValue(1), log_y2: yearValue(2),
+                field_early_percentile: Number.isFinite(facts.early_citation_peer_percentile) ? `${facts.early_citation_peer_percentile.toFixed(1)}th percentile · n=${Number(facts.early_peer_reference_n || 0).toLocaleString()}` : 'Unavailable',
+                field_early_zscore: Number.isFinite(facts.early_citation_peer_zscore) ? `${facts.early_citation_peer_zscore.toFixed(3)} SD from peer mean` : 'Unavailable',
+                log_references: Number.isFinite(facts.reference_count) ? `${Number(facts.reference_count).toLocaleString()} references` : 'Unavailable',
+                author_count: facts.author_count_used ? `${Number(facts.author_count || 0).toLocaleString()} authors` : 'Not used by this model',
+                log_title_words: Number.isFinite(facts.title_word_count) ? `${Number(facts.title_word_count).toLocaleString()} words` : 'Unavailable',
+                annual_history_missing: facts.citation_history_source === 'unavailable' ? 'Annual history missing' : 'Annual history present',
+                cohort_missing: facts.early_peer_reference_level === 'field_year' ? 'Field/year reference available' : `Fallback: ${facts.early_peer_reference_level || 'unavailable'}`
+            };
+            if (feature.feature_name === 'last_year_share' && annual.length === 3) {
+                const total = annual.reduce((sum, item) => sum + Number(item.count || 0), 0);
+                observedValues.last_year_share = `${total ? (Number(annual[2].count) / total * 100).toFixed(1) : '0.0'}% of early citations`;
+            }
+            if (feature.feature_name === 'velocity' && annual.length === 3) observedValues.velocity = `${Number(annual[2].count) - Number(annual[1].count)} citations/year change`;
+            if (feature.feature_name === 'acceleration' && annual.length === 3) observedValues.acceleration = `${Number(annual[2].count) - 2 * Number(annual[1].count) + Number(annual[0].count)} citations/year²`;
+            if (feature.feature_name === 'growth_ratio' && annual.length === 3) observedValues.growth_ratio = `${((Number(annual[2].count) + 1) / (Number(annual[0].count) + Number(annual[1].count) + 1)).toFixed(2)}×`;
+            if (feature.feature_name.startsWith('field=')) observedValues[feature.feature_name] = feature.feature_name.slice(6) === data.primary_field ? 'This OpenAlex field' : 'Another training field';
+            observed.textContent = observedValues[feature.feature_name] || 'Observed value unavailable';
             const value = document.createElement('td');
             const signed = (feature.direction === 'negative' ? -1 : 1) * Number(feature.delta_percentage_points);
             value.textContent = `${signed >= 0 ? '+' : ''}${signed.toFixed(3)} pp`;
-            row.append(name, value); body.appendChild(row);
+            row.append(name, observed, value); body.appendChild(row);
         }
-        if (!features.length) { const row = document.createElement('tr'); const cell = document.createElement('td'); cell.colSpan = 2; cell.textContent = 'Feature sensitivities unavailable for this serving model.'; row.appendChild(cell); body.appendChild(row); }
+        if (!features.length) { const row = document.createElement('tr'); const cell = document.createElement('td'); cell.colSpan = 3; cell.textContent = 'Feature sensitivities unavailable for this serving model.'; row.appendChild(cell); body.appendChild(row); }
     }
     const graph = data.graph_evidence;
     safeSetText('gnnMeasurementSummary', graph ? `Experimental citation GNN: ${(graph.neighbors || []).length} sampled neighbors. Removing all messages changes its own predicted-tier probability by ${Number(graph.experimental_gnn_message_delta_percentage_points || 0).toFixed(3)} pp. ${data.model_evidence?.gnn_used_for_tier ? 'Graph messages contribute to the selected forecast.' : 'Validation did not select the GNN for the served tier; these measurements explain the experimental model only.'} Individual removal is measured for up to 12 neighbors, for the experimental GNN’s predicted tier. Effects are not additive or causal.` : 'Experimental GNN measurements unavailable: the optional citation checkpoint is not loaded. The relationship graph below remains descriptive.');

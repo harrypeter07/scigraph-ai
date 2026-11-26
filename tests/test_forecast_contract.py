@@ -3,7 +3,7 @@ import copy
 import joblib
 import numpy as np
 from sklearn.linear_model import LogisticRegression
-from ml.features.forecast import ForecastFeatures, annual_counts, probabilities, explain
+from ml.features.forecast import ForecastFeatures, annual_counts, probabilities, explain, observed_openalex_outcome_window
 from ml.gnn.citation_forecast import CitationNeighborhoods
 
 
@@ -39,6 +39,17 @@ def test_annual_history_is_keyed_by_year_and_missing_is_explicit():
     assert annual_counts(original) is None
     builder = ForecastFeatures().fit([row(i) for i in range(60)])
     assert builder.transform([original])[0, 8] == 1
+
+
+def test_openalex_outcome_uses_only_complete_mature_years_and_treats_omitted_years_as_zero():
+    history = [
+        {"year": 2018, "cited_by_count": 3},
+        {"year": 2020, "cited_by_count": 7},
+    ]
+    assert observed_openalex_outcome_window(history, 2018, 2020, 2026) == 10
+    assert observed_openalex_outcome_window(history, 2016, 2018, 2026) is None
+    assert observed_openalex_outcome_window(history, 2023, 2026, 2026) is None
+    assert observed_openalex_outcome_window(None, 2018, 2020, 2026) is None
 
 
 def test_training_and_serialized_serving_probabilities_match(tmp_path):

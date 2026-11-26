@@ -10,6 +10,7 @@ Strictly enforces:
 import json
 import logging
 from typing import Dict, Any, List, Optional
+from datetime import datetime, timezone
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -28,6 +29,57 @@ from ml.scientometrics.access_economics import access_service
 from ml.scientometrics.lineage_engine import lineage_engine
 
 logger = logging.getLogger("scigraph.api.paper")
+
+
+async def _add_older_openalex_history(raw_work: Dict[str, Any]) -> None:
+    """Fetch real year-binned counts for external works older than OpenAlex's window."""
+    try:
+        publication_year = int(raw_work.get("publication_year"))
+        work_id = str(raw_work.get("id") or "").rstrip("/").split("/")[-1]
+    except (TypeError, ValueError):
+        return
+    if not work_id.startswith("W") or not work_id[1:].isdigit():
+        return
+    current_year = datetime.now(timezone.utc).year
+    cutoff_year = publication_year + 2
+    first_recent_year = current_year - 9
+
+    # Keep benchmark examples pinned to the historical records used to evaluate
+    # the serving model. External works receive a live year-filtered lookup.
+    reference = inference_service.df_works
+    if reference is not None and "work_id" in reference.columns:
+        if reference["work_id"].astype(str).str.endswith(work_id).any():
+            return
+
+    coverage_start = raw_work.get("_scigraph_counts_by_year_coverage_start")
+    if coverage_start is None:
+        coverage_start = first_recent_year
+    coverage_start = int(coverage_start)
+    counts = list(raw_work.get("counts_by_year") or [])
+    windows = []
+    if publication_year < coverage_start and cutoff_year <= current_year:
+        windows.append((publication_year, cutoff_year, "input"))
+    outcome_start, outcome_end = publication_year + 3, publication_year + 5
+    if outcome_end <= current_year - 1 and outcome_start < coverage_start:
+        windows.append((outcome_start, outcome_end, "outcome"))
+
+    for start_year, end_year, kind in windows:
+        try:
+            grouped = await openalex_client.get_citation_counts_by_year(work_id, start_year, end_year)
+        except Exception as exc:
+            logger.warning("OpenAlex historical citation lookup failed for %s (%s–%s): %s", work_id, start_year, end_year, exc)
+            raw_work["_scigraph_history_lookup_warning"] = "OpenAlex could not verify a complete citation-year window for this older paper."
+            continue
+        counts = [item for item in counts if not start_year <= int(item.get("year", -1)) <= end_year]
+        counts.extend(grouped)
+        counts.sort(key=lambda item: int(item.get("year", 0)))
+        raw_work["counts_by_year"] = counts
+        raw_work["_scigraph_counts_by_year_source"] = "OpenAlex works that cite this paper, grouped by publication year"
+        raw_work["_scigraph_counts_by_year_coverage_start"] = min(coverage_start, start_year)
+        if kind == "outcome":
+            raw_work["_scigraph_verified_outcome_window"] = {
+                "start_year": start_year, "end_year": end_year, "counts_by_year": grouped
+            }
 
 router = APIRouter(tags=["Paper Predictions"])
 
@@ -368,6 +420,8 @@ async def predict_paper_impact(
             detail=f"Invalid paper identifier format: {str(e)}"
         )
 
+    await _add_older_openalex_history(raw_work)
+
     # 2. Run inference via production ModelInferenceService
     try:
         prediction_dict = inference_service.predict(raw_work)
@@ -388,7 +442,7 @@ async def predict_paper_impact(
                 )
                 # LLM prose is commentary, not a calibrated replacement classifier.
                 prediction_dict["gemini_reasoning"] = gemini_res.get("gemini_reasoning")
-                prediction_dict["mode"] = "G"
+                prediction_dict["mode"] = gemini_res.get("mode", "M")
             except Exception as g_err:
                 logger.warning(f"Gemini evaluation failed, falling back to local M1: {g_err}")
                 prediction_dict["mode"] = "M"

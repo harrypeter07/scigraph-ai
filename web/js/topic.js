@@ -1,4 +1,4 @@
-// SciGraph 2.4 PRO - Topic Feasibility & Success Explorer Logic
+// Live research-landscape exploration
 
 let lastLoadedTopicData = null;
 
@@ -78,7 +78,7 @@ let lastLoadedTopicData = null;
                 if (loadingCard) loadingCard.style.display = 'none';
                 if (btn) {
                     btn.disabled = false;
-                    btn.textContent = 'Evaluate Feasibility';
+                    btn.textContent = 'Explore Topic';
                 }
             }
         }
@@ -89,16 +89,26 @@ let lastLoadedTopicData = null;
             const ga = data.gemini_analysis || {};
             const pillars = fm.pillars || {};
 
-            // 1. Success Rate Dial & Badges
-            const rateNum = document.getElementById('topicSuccessRateNum');
-            const rateTier = document.getElementById('topicSuccessRateTier');
+            // Summarize the observed literature and leave gaps explicit.
+            const activityLabel = document.getElementById('topicActivityLabel');
+            const activityDetail = document.getElementById('topicActivityDetail');
             const feasBadge = document.getElementById('topicFeasibilityBadge');
 
-            if (rateNum) rateNum.textContent = (fm.success_rate_pct !== undefined ? fm.success_rate_pct : '--') + '%';
-            if (rateTier) rateTier.textContent = fm.recommendation_tier || 'Analyzed';
+            if (activityLabel) activityLabel.textContent = ti.saturation_state || 'Indexed research';
+            if (activityDetail) activityDetail.textContent = fm.research_landscape || 'No trend estimate available';
             if (feasBadge) {
-                feasBadge.textContent = ti.feasibility_badge || 'Active Topic';
-                feasBadge.className = 'outcome-badge ' + (fm.success_rate_pct >= 80 ? 'high' : (fm.success_rate_pct >= 65 ? 'medium' : 'low'));
+                feasBadge.textContent = ti.feasibility_badge || 'Observed data';
+                feasBadge.className = 'outcome-badge medium';
+            }
+            const evidenceStatus = document.getElementById('topicEvidenceStatus');
+            if (evidenceStatus) {
+                const sourcePrefix = data.cache_warning
+                    || (data.cache_status === 'recent_snapshot'
+                        ? `Recent saved snapshot · ${data.cache_age_hours} hours old. `
+                        : data.cache_status === 'stale_snapshot' ? 'Saved snapshot shown. ' : '');
+                evidenceStatus.textContent = sourcePrefix + (Object.entries(data.providers || {})
+                    .map(([name, state]) => `${name} · ${state}`)
+                    .join('   /   ') || 'Source status unavailable');
             }
 
             // 2. Topic Taxonomy Header
@@ -115,28 +125,28 @@ let lastLoadedTopicData = null;
             if (sfPill) sfPill.textContent = ti.subfield || ti.domain || '';
             if (desc) desc.textContent = ti.description || '';
             if (totalPapers) totalPapers.textContent = (ti.total_works_indexed || 0).toLocaleString();
-            if (cagrVal) cagrVal.textContent = (ti.cagr_3yr_pct !== undefined ? (ti.cagr_3yr_pct > 0 ? '+' : '') + ti.cagr_3yr_pct + '%' : '--');
+            if (cagrVal) cagrVal.textContent = ti.cagr_3yr_pct != null ? `${ti.cagr_3yr_pct > 0 ? '+' : ''}${ti.cagr_3yr_pct}%` : 'Unavailable';
             if (satVal) satVal.textContent = ti.saturation_state || '--';
 
             // 3. Four Pillars
             const gScore = document.getElementById('pillarGrowthScore');
             const gSumm = document.getElementById('pillarGrowthSummary');
-            if (gScore && pillars.growth_velocity) gScore.textContent = Math.round(pillars.growth_velocity.score) + '/100';
+            if (gScore && pillars.growth_velocity) gScore.textContent = pillars.growth_velocity.observed_value != null ? `${pillars.growth_velocity.observed_value > 0 ? '+' : ''}${pillars.growth_velocity.observed_value}%` : 'Unavailable';
             if (gSumm && pillars.growth_velocity) gSumm.textContent = pillars.growth_velocity.summary;
 
             const cScore = document.getElementById('pillarCitationScore');
             const cSumm = document.getElementById('pillarCitationSummary');
-            if (cScore && pillars.citation_intensity) cScore.textContent = Math.round(pillars.citation_intensity.score) + '/100';
+            if (cScore && pillars.citation_intensity) cScore.textContent = pillars.citation_intensity.observed_value != null ? pillars.citation_intensity.observed_value.toLocaleString() : 'Unavailable';
             if (cSumm && pillars.citation_intensity) cSumm.textContent = pillars.citation_intensity.summary;
 
             const vScore = document.getElementById('pillarVenueScore');
             const vSumm = document.getElementById('pillarVenueSummary');
-            if (vScore && pillars.venue_accessibility) vScore.textContent = Math.round(pillars.venue_accessibility.score) + '/100';
+            if (vScore && pillars.venue_accessibility) vScore.textContent = `${pillars.venue_accessibility.observed_value} / ${pillars.venue_accessibility.sample_size}`;
             if (vSumm && pillars.venue_accessibility) vSumm.textContent = pillars.venue_accessibility.summary;
 
             const oScore = document.getElementById('pillarOAScore');
             const oSumm = document.getElementById('pillarOASummary');
-            if (oScore && pillars.oa_dissemination) oScore.textContent = Math.round(pillars.oa_dissemination.score) + '/100';
+            if (oScore && pillars.oa_dissemination) oScore.textContent = pillars.oa_dissemination.observed_value != null ? `${pillars.oa_dissemination.observed_value}%` : 'Unavailable';
             if (oSumm && pillars.oa_dissemination) oSumm.textContent = pillars.oa_dissemination.summary;
 
             // 4. Yearly Trajectory Bars

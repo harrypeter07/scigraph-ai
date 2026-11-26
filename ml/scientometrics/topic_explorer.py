@@ -1,17 +1,18 @@
-"""Scientometric Topic Feasibility & Research Success Rate Explorer for SciGraph AI.
+"""Scientometric topic and research-landscape explorer for SciGraph.
 
 Crawls and synthesizes multi-source scientometric signals:
 1. OpenAlex Live API: Topic taxonomy, 5-year publication trajectories, top venues, OA distribution, seminal & recent breakthrough papers.
 2. SCImago & CORE Rankings: Journal SJR quartiles (Q1-Q4), H-index, CORE conference ranks (A*, A, B).
 3. Empirical Cohort Benchmarks: Citation velocity against discipline percentiles (P50, P90).
-4. Composite Success Rate Index: Calibrated feasibility score (0-100%) and topic maturity stage.
+4. Descriptive activity signals: observed publication trends, citations, venues, and access rates.
 5. Gemini Intelligence (Mode G): Deep synthesis of high-impact research gaps, novel angles, datasets, and common pitfalls.
 """
 
-import math
 import logging
 import asyncio
-from typing import Dict, Any, List, Optional
+import time
+from datetime import datetime, timezone
+from typing import Dict, Any, List
 import httpx
 
 from api.config import settings
@@ -20,10 +21,11 @@ from ml.scientometrics.venue_resolver import venue_resolver
 from ml.gemini_service import gemini_service
 
 logger = logging.getLogger("scigraph.topic_explorer")
+CACHE_TTL_SECONDS = 6 * 60 * 60
 
 
 class TopicExplorerService:
-    """Scientometric research topic exploration and success feasibility engine."""
+    """Describe research activity using observed public literature records."""
 
     def __init__(self):
         self.headers = {
@@ -33,16 +35,21 @@ class TopicExplorerService:
         self.base_url = settings.OPENALEX_BASE_URL.rstrip("/")
 
     async def explore(self, query: str, mode: str = "M") -> Dict[str, Any]:
-        """Explores research viability and success statistics for a given keyword or topic."""
+        """Explore search matched scholarly activity for a keyword or research topic."""
         clean_query = query.strip()
         if not clean_query:
             return {"error": "Query cannot be empty."}
 
         # Check local cache first
-        cache_key = f"topic_explore_{clean_query[:40].replace(' ', '_').lower()}_{mode}"
+        cache_key = f"topic_explore_v2_{clean_query[:40].replace(' ', '_').lower()}_{mode}"
         cached = openalex_client._read_cache(cache_key)
-        if cached:
-            return cached
+        cache_path = openalex_client._cache_path(cache_key)
+        cached_age = max(0, time.time() - cache_path.stat().st_mtime) if cached and cache_path.exists() else None
+        if cached and cached_age is not None and cached_age < CACHE_TTL_SECONDS:
+            response = dict(cached)
+            response["cache_status"] = "recent_snapshot"
+            response["cache_age_hours"] = round(cached_age / 3600, 1)
+            return response
 
         # 1. Fetch live multi-dimensional OpenAlex signals concurrently
         async with httpx.AsyncClient(timeout=16.0) as client:
@@ -87,6 +94,26 @@ class TopicExplorerService:
                 return_exceptions=True
             )
 
+        provider_names = (
+            "OpenAlex topics", "OpenAlex work counts", "OpenAlex venues",
+            "OpenAlex access status", "OpenAlex seminal works", "OpenAlex recent works",
+        )
+        providers = {
+            name: "Connected" if isinstance(result, httpx.Response) and result.is_success else "Unavailable"
+            for name, result in zip(provider_names, results)
+        }
+        if cached and not any(status == "Connected" for status in providers.values()):
+            fallback = dict(cached)
+            fallback["cache_status"] = "stale_snapshot"
+            fallback["cache_age_hours"] = round(cached_age / 3600, 1)
+            fallback["cache_warning"] = "OpenAlex is unavailable. Showing the last saved topic results."
+            fallback["providers"] = {
+                name: "Unavailable · showing saved results"
+                if name.startswith("OpenAlex") and status == "Connected" else status
+                for name, status in (cached.get("providers") or {}).items()
+            }
+            return fallback
+
         # Parse responses safely
         topic_meta = self._parse_json_safe(results[0])
         yearly_meta = self._parse_json_safe(results[1])
@@ -99,10 +126,10 @@ class TopicExplorerService:
         topics_found = topic_meta.get("results", []) if isinstance(topic_meta, dict) else []
         primary_topic = topics_found[0] if topics_found else {}
         topic_display = primary_topic.get("display_name") or clean_query.title()
-        field_name = (primary_topic.get("field") or {}).get("display_name") or "Computer Science / Multidisciplinary"
-        subfield_name = (primary_topic.get("subfield") or {}).get("display_name") or "Artificial Intelligence"
-        domain_name = (primary_topic.get("domain") or {}).get("display_name") or "Physical Sciences"
-        topic_description = primary_topic.get("description") or f"Active multidisciplinary research focus in {clean_query}."
+        field_name = (primary_topic.get("field") or {}).get("display_name") or "Unclassified"
+        subfield_name = (primary_topic.get("subfield") or {}).get("display_name") or "Unclassified"
+        domain_name = (primary_topic.get("domain") or {}).get("display_name") or "Unclassified"
+        topic_description = primary_topic.get("description") or "OpenAlex returned no topic description for this query."
 
         # 3. Extract Yearly Publication Trajectory & CAGR
         raw_years = yearly_meta.get("group_by", []) if isinstance(yearly_meta, dict) else []
@@ -122,26 +149,22 @@ class TopicExplorerService:
             {"year": yr, "count": year_counts_dict[yr]} for yr in sorted_years
         ]
 
-        total_works_count = sum(year_counts_dict.values())
-        if not total_works_count and isinstance(yearly_meta, dict):
-            total_works_count = yearly_meta.get("meta", {}).get("count", 0)
+        grouped_work_count = sum(year_counts_dict.values())
+        total_works_count = (
+            int((yearly_meta.get("meta") or {}).get("count") or grouped_work_count)
+            if isinstance(yearly_meta, dict) else grouped_work_count
+        )
 
-        # Compute 3-Year CAGR (2021 to 2024 or 2025)
-        c_start = year_counts_dict.get(2021, 100)
-        c_end = year_counts_dict.get(2024, c_start)
+        # Use completed annual cohorts. Never fill missing years with assumed counts.
+        c_start = year_counts_dict.get(2021)
+        c_end = year_counts_dict.get(2024)
         years_diff = 3
-        if c_start > 0 and c_end > 0:
-            cagr = (c_end / c_start) ** (1.0 / years_diff) - 1.0
-        else:
-            cagr = 0.05
-        cagr_pct = round(cagr * 100, 1)
+        cagr_pct = round(((c_end / c_start) ** (1.0 / years_diff) - 1.0) * 100, 1) if c_start and c_end else None
+        cagr = cagr_pct / 100 if cagr_pct is not None else None
 
         # 4. Extract & Resolve Top Publishing Venues
         raw_venues = venue_meta.get("group_by", []) if isinstance(venue_meta, dict) else []
         top_venues: List[Dict[str, Any]] = []
-        q1_count = 0
-        q2_count = 0
-        core_top_count = 0
 
         for v_item in raw_venues[:8]:
             v_name = v_item.get("key_display_name")
@@ -155,20 +178,13 @@ class TopicExplorerService:
             core = ranking.core_rank
             sjr = ranking.sjr
 
-            if q == "Q1":
-                q1_count += 1
-            elif q == "Q2":
-                q2_count += 1
-            if core in ["A*", "A"]:
-                core_top_count += 1
-
             top_venues.append({
                 "venue_name": v_name,
                 "publication_count": v_count,
                 "quartile": q,
                 "core_rank": core,
                 "sjr": sjr,
-                "ranking_system": ranking.ranking_system or "Standard Academic Venue",
+                "ranking_system": ranking.ranking_system or "No ranking registry match",
                 "h_index": ranking.h_index
             })
 
@@ -186,80 +202,47 @@ class TopicExplorerService:
         green_oa_count = oa_distribution.get("green", 0)
         hybrid_oa_count = oa_distribution.get("hybrid", 0)
         closed_count = oa_distribution.get("closed", 0)
-        oa_ratio = (
-            round((gold_oa_count + green_oa_count + hybrid_oa_count) / max(1, total_oa_papers) * 100, 1)
-        )
+        oa_ratio = round((gold_oa_count + green_oa_count + hybrid_oa_count) / total_oa_papers * 100, 1) if total_oa_papers else None
 
-        # 6. Extract Seminal & Recent Breakthrough Papers
+        # 6. Extract seminal and recent papers
         seminal_raw = seminal_meta.get("results", []) if isinstance(seminal_meta, dict) else []
         recent_raw = recent_meta.get("results", []) if isinstance(recent_meta, dict) else []
-
         seminal_papers = self._format_paper_list(seminal_raw)
         recent_papers = self._format_paper_list(recent_raw)
-
-        # Calculate recent median citation velocity
-        recent_citations = [p["citations"] for p in recent_papers if p.get("citations") is not None]
-        avg_recent_citations = (
-            round(sum(recent_citations) / len(recent_citations), 1) if recent_citations else 15.0
+        recent_citations = [paper["citations"] for paper in recent_papers if paper.get("citations") is not None]
+        mean_recent_citations = round(sum(recent_citations) / len(recent_citations), 1) if recent_citations else None
+        ranked_venues = sum(
+            venue.get("quartile") in {"Q1", "Q2"} or venue.get("core_rank") in {"A*", "A"}
+            for venue in top_venues
         )
 
-        # 7. Compute Quantitative Research Success Rate & Feasibility Scores
-        # -------------------------------------------------------------
-        # Pillar 1: Growth Velocity Score (0 - 100)
-        # CAGR > 20% -> 90+, 10-20% -> 75-90, 0-10% -> 50-75, <0% -> <50
-        growth_score = max(20.0, min(98.0, 55.0 + cagr * 160.0))
-
-        # Pillar 2: Citation Intensity Score (0 - 100)
-        # Based on average citation velocity of recent works in this topic
-        citation_score = max(25.0, min(95.0, 40.0 + min(55.0, avg_recent_citations * 0.8)))
-
-        # Pillar 3: Venue Accessibility & Prestige Score (0 - 100)
-        # Availability of Q1 / Q2 / CORE A venues
-        high_tier_venues = q1_count + q2_count + core_top_count
-        venue_ratio = high_tier_venues / max(1, len(top_venues))
-        venue_score = max(30.0, min(95.0, 45.0 + venue_ratio * 50.0))
-
-        # Pillar 4: Open Access & Dissemination Viability (0 - 100)
-        oa_score = max(30.0, min(95.0, 35.0 + (oa_ratio / 100.0) * 55.0))
-
-        # Saturation & Competition Analysis
-        if total_works_count > 150000 and cagr < 0.08:
-            saturation_state = "Hyper-Saturated (Established Discipline)"
-            saturation_penalty = -10.0
-            feasibility_badge = "High Competition"
-        elif total_works_count < 40000 and cagr > 0.15:
-            saturation_state = "Emerging Breakthrough Frontier"
-            saturation_penalty = +8.0
-            feasibility_badge = "Emerging Frontier"
-        elif cagr > 0.10:
-            saturation_state = "High-Growth Expanding Domain"
-            saturation_penalty = +4.0
-            feasibility_badge = "High Viability"
+        # 7. Summarize observed research activity. These indicators do not estimate acceptance.
+        if cagr is not None and total_works_count > 150000 and cagr < 0.08:
+            saturation_state = "Large indexed field with slower recent growth"
+            feasibility_badge = "Large literature volume"
+        elif cagr is not None and total_works_count < 40000 and cagr > 0.15:
+            saturation_state = "Smaller indexed field with fast recent growth"
+            feasibility_badge = "Smaller topic with fast growth"
+        elif cagr is not None and cagr > 0.10:
+            saturation_state = "High-growth indexed field"
+            feasibility_badge = "High recent growth"
+        elif cagr is not None:
+            saturation_state = "Steady or slowly growing indexed field"
+            feasibility_badge = "Established topic"
         else:
-            saturation_state = "Mature & Steady Domain"
-            saturation_penalty = 0.0
-            feasibility_badge = "Moderate Feasibility"
+            saturation_state = "Publication trend unavailable"
+            feasibility_badge = "More complete annual data needed"
 
-        # Overall Weighted Success Rate (0 - 100%)
-        raw_success = (
-            0.35 * growth_score +
-            0.30 * citation_score +
-            0.20 * venue_score +
-            0.15 * oa_score +
-            saturation_penalty
-        )
-        success_rate_pct = int(max(25, min(96, round(raw_success))))
-
-        # Determine Recommendation Tier
-        if success_rate_pct >= 80:
-            tier_name = "Prime Research Candidate"
-            tier_description = "Extremely high publication yield and citation momentum. Strong demand across Q1 and CORE A venues."
-        elif success_rate_pct >= 65:
-            tier_name = "Competitive & Viable"
-            tier_description = "Solid research interest with healthy citation dynamics. Requires a distinct novel methodological angle."
+        if cagr is None:
+            landscape_summary = "Insufficient completed-year counts"
+        elif cagr > 0.15:
+            landscape_summary = "Rapid growth in indexed publication volume"
+        elif cagr > 0.05:
+            landscape_summary = "Moderate growth in indexed publication volume"
+        elif cagr >= 0:
+            landscape_summary = "Stable or slower indexed publication growth"
         else:
-            tier_name = "Challenging / Niche"
-            tier_description = "High competition or slower citation velocity. Strong experimental differentiation required."
+            landscape_summary = "Declining indexed publication volume"
 
         base_payload = {
             "query": clean_query,
@@ -276,29 +259,31 @@ class TopicExplorerService:
                 "feasibility_badge": feasibility_badge,
             },
             "feasibility_metrics": {
-                "success_rate_pct": success_rate_pct,
-                "recommendation_tier": tier_name,
-                "tier_description": tier_description,
+                "research_landscape": landscape_summary,
+                "interpretation": "Descriptive indexing and citation signals. These do not estimate acceptance probability or scientific validity.",
                 "pillars": {
                     "growth_velocity": {
-                        "score": round(growth_score, 1),
+                        "observed_value": cagr_pct,
                         "label": "Growth Velocity",
-                        "summary": f"{cagr_pct:+}% 3-year compound annual growth"
+                        "summary": f"{cagr_pct:+}% annual growth in indexed works from 2021 to 2024" if cagr_pct is not None else "Unavailable · a complete 2021–2024 comparison was not returned"
                     },
                     "citation_intensity": {
-                        "score": round(citation_score, 1),
+                        "observed_value": mean_recent_citations,
+                        "sample_size": len(recent_citations),
                         "label": "Citation Intensity",
-                        "summary": f"~{avg_recent_citations:.0f} mean citations per recent paper"
+                        "summary": f"Mean cited-by count among {len(recent_citations)} of the five most-cited 2022–2026 search matches" if mean_recent_citations is not None else "Unavailable · the recent-work search returned no citation counts"
                     },
                     "venue_accessibility": {
-                        "score": round(venue_score, 1),
+                        "observed_value": int(ranked_venues),
+                        "sample_size": len(top_venues),
                         "label": "Venue Accessibility",
-                        "summary": f"{high_tier_venues} verified Q1/A* publishing targets"
+                        "summary": f"{ranked_venues} Q1, Q2, A, or A* venues among {len(top_venues)} ranked venue matches"
                     },
                     "oa_dissemination": {
-                        "score": round(oa_score, 1),
-                        "label": "Open Access Dissemination",
-                        "summary": f"{oa_ratio}% open access rate (Green/Gold)"
+                        "observed_value": oa_ratio,
+                        "sample_size": total_oa_papers,
+                        "label": "Open Access Share",
+                        "summary": f"{oa_ratio}% open access among {total_oa_papers:,} works grouped by OpenAlex access status" if oa_ratio is not None else "Unavailable · no access-status counts were returned"
                     }
                 }
             },
@@ -313,7 +298,10 @@ class TopicExplorerService:
             },
             "seminal_papers": seminal_papers,
             "recent_papers": recent_papers,
-            "provenance": "openalex | scimago | core | scigraph_feasibility_engine"
+            "providers": providers,
+            "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
+            "cache_status": "refreshed",
+            "provenance": "openalex | scimago | core | observed_literature_signals"
         }
 
         # 8. Integrate Gemini Intelligence (Mode G)
@@ -323,11 +311,16 @@ class TopicExplorerService:
                     topic_data=base_payload
                 )
                 base_payload["gemini_analysis"] = gemini_synthesis
+                base_payload["providers"]["Gemini"] = (
+                    "Connected" if gemini_synthesis.get("mode") == "G" else "Unavailable"
+                )
             except Exception as exc:
                 logger.warning(f"Gemini topic analysis failed: {exc}")
                 base_payload["gemini_analysis"] = self._fallback_topic_analysis(base_payload)
+                base_payload["providers"]["Gemini"] = "Unavailable"
         else:
             base_payload["gemini_analysis"] = self._fallback_topic_analysis(base_payload)
+            base_payload["providers"]["Gemini"] = "Off"
 
         # Write cache
         openalex_client._write_cache(cache_key, base_payload)
@@ -347,10 +340,10 @@ class TopicExplorerService:
             wid = (w.get("id") or "").split("/")[-1]
             title = w.get("title") or "Untitled Work"
             pub_year = w.get("publication_year")
-            cits = w.get("cited_by_count", 0)
+            cits = w.get("cited_by_count")
             doi = w.get("doi")
             venue_obj = (w.get("primary_location") or {}).get("source") or {}
-            venue_name = venue_obj.get("display_name") or "Academic Source"
+            venue_name = venue_obj.get("display_name") or "Venue not indexed"
             
             # Authors
             auth_names = []
@@ -358,7 +351,7 @@ class TopicExplorerService:
                 dname = (a.get("author") or {}).get("display_name")
                 if dname:
                     auth_names.append(dname)
-            authors_str = ", ".join(auth_names) if auth_names else "Research Consortium"
+            authors_str = ", ".join(auth_names) if auth_names else "Author information unavailable"
 
             papers.append({
                 "work_id": wid,
@@ -373,18 +366,16 @@ class TopicExplorerService:
         return papers
 
     def _fallback_topic_analysis(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Provides rich rule-based scientometric advice if Gemini is in Mode M or offline."""
+        """Describe the available research signals when Gemini is off or unavailable."""
         q = payload["query"]
         fm = payload["feasibility_metrics"]
-        rate = fm["success_rate_pct"]
-        tier = fm["recommendation_tier"]
+        growth = fm["pillars"]["growth_velocity"]["summary"]
 
         return {
             "mode": "M",
             "executive_summary": (
-                f"Scientometric evaluation for '{q}': Rated as '{tier}' with an estimated "
-                f"{rate}% research feasibility score. Publication momentum is active with verified "
-                f"high-tier venue coverage."
+                f"OpenAlex indexed-work trend for '{q}': {growth}. "
+                "This describes publication activity and does not estimate a paper's acceptance or scientific quality."
             ),
             "novel_research_gaps": [
                 f"Cross-domain evaluation: Benchmark state-of-the-art methods in '{q}' across under-explored low-resource distributions.",

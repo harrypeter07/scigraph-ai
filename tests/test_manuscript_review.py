@@ -1,0 +1,101 @@
+import base64
+from io import BytesIO
+from zipfile import ZipFile
+
+import pytest
+from fastapi.testclient import TestClient
+from pypdf import PdfReader
+from reportlab.pdfgen.canvas import Canvas
+
+from api.main import app
+from ml.manuscript_document import extract_document, extract_identity
+from ml.manuscript_graph import manuscript_graph
+from ml.manuscript_literature import merge_literature
+from ml.manuscript_review import has_quote
+
+TITLE = "Inductive Representation Learning on Large Graphs"
+
+
+def make_pdf():
+    stream = BytesIO()
+    pdf = Canvas(stream)
+    pdf.drawString(50, 720, TITLE)
+    pdf.drawString(50, 690, "Methods. We tested aggregation on three citation networks.")
+    pdf.showPage()
+    pdf.drawString(50, 720, "Results. Recall fell on the smaller citation network.")
+    pdf.drawString(50, 690, "References")
+    pdf.drawString(50, 660, "10.48550/arXiv.1706.02216")
+    pdf.showPage()
+    pdf.save()
+    return stream.getvalue()
+
+
+def test_pdf_upload_reports_every_page_and_generates_download():
+    response = TestClient(app).post("/api/v1/manuscripts/analyze", content=make_pdf(),
+                                    headers={"X-Filename": "draft.pdf"})
+    assert response.status_code == 200, response.text[:500]
+    report = response.json()
+    assert report["title"] == TITLE
+    assert report["coverage"] == {"total": 2, "text": 2, "visual": 0, "gemini": 0}
+    assert report["bibliography"]["dois_detected"] == 1
+    assert report["providers"]["Live literature"] == "Off"
+    assert report["forecast"]["evaluation"]["test_year"] == 2020
+    assert report["forecast"]["model"] == "Title-only neural baseline"
+    assert sum(report["forecast"]["graph_probabilities"].values()) == pytest.approx(1)
+    pages = PdfReader(BytesIO(base64.b64decode(report["pdf_base64"]))).pages
+    text = "\n".join(page.extract_text() for page in pages)
+    assert "Revision checklist" in text and "Page 2" in text
+
+
+def test_word_headings_preserve_section_boundaries_and_doi_locations():
+    data = BytesIO()
+    def paragraph(text, style="Normal"):
+        return f'<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>'
+
+    with ZipFile(data, "w") as archive:
+        xml = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+        xml += paragraph(TITLE) + paragraph("10.1000/manuscript")
+        xml += paragraph("Methods", "Heading1") + paragraph("We tested three citation networks.")
+        xml += paragraph("References", "Heading1") + paragraph("10.1000/reference")
+        archive.writestr("word/document.xml", xml + "</w:body></w:document>")
+    units, _ = extract_document(data.getvalue(), "draft.docx")
+    assert len(units) == 3
+    assert units[1]["label"].endswith("Methods")
+    assert extract_identity(units, "") == (TITLE, {"10.1000/reference": 3})
+    response = TestClient(app).post("/api/v1/manuscripts/analyze", content=data.getvalue(),
+                                    headers={"X-Filename": "draft.docx"})
+    assert response.status_code == 200, response.text[:500]
+    assert response.json()["unit_type"] == "section"
+
+
+def test_graph_cannot_use_a_future_cited_node_or_match_the_draft_itself():
+    index = manuscript_graph()
+    future = next(row for row in index.rows if row["publication_year"] == 2020 and row["doi"])
+    doi = future["doi"].removeprefix("https://doi.org/").lower()
+    _, graph, references, related = index.analyze(TITLE, [doi], 2019)
+    assert not graph["reference_neighbors"] and not references
+    assert all(row["publication_year"] < 2019 and row["title"] != TITLE for row in related)
+    _, graph, references, _ = index.analyze(TITLE, [doi], 2021)
+    assert len(graph["reference_neighbors"]) == len(references) == 1
+
+
+def test_literature_deduplicates_records_and_quotes_require_a_real_span():
+    rows = [
+        {"title": "Comparable Study", "doi": "10.1000/example", "kind": "Bibliography DOI"},
+        {"title": "Comparable study", "doi": "https://doi.org/10.1000/example", "kind": "Related work"},
+        {"title": TITLE, "doi": "10.1000/self", "kind": "Related work"},
+    ]
+    result = merge_literature(TITLE, rows, {"10.1000/example": 2})
+    assert len(result) == 1
+    assert result[0]["unit"] == 2
+    assert result[0]["url"] == "https://doi.org/10.1000/example"
+    assert has_quote("tested three citation networks", "We tested three\n citation networks.")
+    assert not has_quote("network training data was held out", "We tested three citation networks.")
+
+
+def test_upload_rejects_oversize_and_invalid_content():
+    client = TestClient(app)
+    headers = {"X-Filename": "draft.pdf"}
+    assert client.post("/api/v1/manuscripts/analyze", content=b"not a PDF", headers=headers).status_code == 422
+    assert client.post("/api/v1/manuscripts/analyze", content=b"x" * (12 * 1024 * 1024 + 1),
+                       headers=headers).status_code == 413

@@ -86,6 +86,13 @@ body { background: #0b1018; }
 .field-label { display: flex; align-items: baseline; gap: 14px; justify-content: space-between; font-size: 12px; color: #c4d3e5; }
 .field-track { height: 6px; border-radius: 4px; background: #223144; margin-top: 8px; overflow: hidden; }
 .field-fill { height: 100%; background: #64cdb1; border-radius: 4px; }
+.field-meta { display: block; margin-top: 6px; color: var(--text-secondary); font-size: 0.72rem; }
+.paper-field-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 18px 0 12px; }
+.paper-field-fact { min-width: 0; padding: 14px; border: 1px solid var(--border-subtle, #315e4d); border-radius: 12px; background: #11271f; display: grid; align-content: start; gap: 8px; }
+.paper-field-label { color: var(--text-secondary); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.paper-field-fact strong { color: var(--text-primary); font-size: 0.9rem; line-height: 1.4; overflow-wrap: anywhere; }
+.paper-field-fact small { color: var(--text-secondary); font-size: 0.75rem; line-height: 1.45; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .paper-field-facts { grid-template-columns: 1fr; } }
 .split-flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 20px; }
 .split-flow > div { border: 1px solid #2d3d51; background: #152132; padding: 16px; border-radius: 9px; }
 .split-flow small { display: block; font-size: 10px; color: #a3b3c8; }

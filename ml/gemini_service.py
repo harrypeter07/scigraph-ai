@@ -16,6 +16,7 @@ import logging
 import threading
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
+import httpx
 
 logger = logging.getLogger("scigraph.gemini")
 
@@ -26,7 +27,7 @@ try:
     HAS_GENAI = True
 except ImportError:
     HAS_GENAI = False
-    logger.warning("google-genai package not found; Gemini service will use REST or fallback.")
+    logger.debug("Gemini service will use its REST client.")
 
 
 class GeminiService:
@@ -34,7 +35,7 @@ class GeminiService:
         self._lock = threading.Lock()
         self._keys: List[str] = []
         self._current_key_idx = 0
-        self._model_name = os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip()
+        self._model_name = "gemini-3.5-flash"
         self._load_keys()
 
     def _load_keys(self):
@@ -46,6 +47,7 @@ class GeminiService:
         except ImportError:
             pass
         configuration.update(os.environ)
+        self._model_name = (configuration.get("GEMINI_MODEL") or self._model_name).strip()
         values = [configuration.get("GEMINI_API_KEY", "")]
         values.extend((configuration.get("GEMINI_API_KEYS") or "").split(","))
         values.extend(configuration.get(f"GEMINI_API_KEY_{i}", "") for i in range(1, 10))
@@ -67,7 +69,50 @@ class GeminiService:
 
     def is_available(self) -> bool:
         """Returns True if Gemini can be called."""
-        return HAS_GENAI and len(self._keys) > 0
+        return bool(self._keys)
+
+    @property
+    def model_name(self):
+        return self._model_name
+
+    def generate_json(self, prompt, schema=None, pdf_base64=None, max_tokens=8192):
+        """Generate structured analysis without putting credentials in request URLs."""
+        if not self._keys:
+            raise RuntimeError("Gemini keys are not configured.")
+        parts = [{"text": prompt}]
+        if pdf_base64:
+            parts.append({"inlineData": {"mimeType": "application/pdf", "data": pdf_base64}})
+        config = {
+            "temperature": 0.15, "responseMimeType": "application/json",
+            "maxOutputTokens": max_tokens,
+        }
+        if schema:
+            config["responseJsonSchema"] = schema
+        model = self._model_name
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]+", model):
+            raise RuntimeError("Gemini model configuration is invalid.")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        with httpx.Client(timeout=httpx.Timeout(55, connect=5)) as client:
+            for _ in range(min(3, len(self._keys))):
+                try:
+                    response = client.post(
+                        url, headers={"x-goog-api-key": self.get_active_key()},
+                        json={"contents": [{"parts": parts}], "generationConfig": config},
+                    )
+                except httpx.RequestError as exc:
+                    raise RuntimeError("Gemini could not be reached.") from exc
+                if response.status_code in {401, 403, 429}:
+                    self.rotate_key()
+                    continue
+                if response.status_code != 200:
+                    raise RuntimeError(f"Gemini returned HTTP {response.status_code}.")
+                try:
+                    candidate = response.json()["candidates"][0]
+                    text = "".join(p.get("text", "") for p in candidate["content"]["parts"] if not p.get("thought"))
+                    return json.loads(text)
+                except (KeyError, IndexError, ValueError, TypeError) as exc:
+                    raise RuntimeError("Gemini returned an incomplete review.") from exc
+        raise RuntimeError("Gemini access or quota is unavailable.")
 
     def _build_prompt(self, paper_context, cohort_info, m1_prediction=None):
         """Explain observed inputs without inventing a second classifier."""
@@ -88,6 +133,8 @@ class GeminiService:
 
     def _generate_with_retry(self, prompt: str, json_mode: bool = True) -> str:
         """Executes Gemini generation with auto-rotation across API keys on 429/quota."""
+        if not HAS_GENAI and json_mode:
+            return json.dumps(self.generate_json(prompt))
         if not HAS_GENAI or not self._keys:
             raise RuntimeError("Gemini client or keys not available")
 
@@ -113,8 +160,8 @@ class GeminiService:
                 return raw_text
             except Exception as exc:
                 err_msg = str(exc)
-                logger.warning(f"Gemini API attempt {attempt + 1} with key index {self._current_key_idx} failed: {err_msg}")
-                last_error = err_msg
+                logger.warning("Gemini SDK attempt %s failed (%s).", attempt + 1, type(exc).__name__)
+                last_error = type(exc).__name__
                 if "429" in err_msg or "quota" in err_msg.lower() or "resource_exhausted" in err_msg.lower():
                     self.rotate_key()
                 elif "403" in err_msg or "api_key" in err_msg.lower():
@@ -129,7 +176,7 @@ class GeminiService:
         m1_prediction: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         """Runs Gemini prediction with auto-rotation across API keys and fallback."""
-        if not HAS_GENAI or not self._keys:
+        if not self.is_available():
             logger.warning("Gemini unavailable; returning M1 prediction as fallback.")
             return self._fallback_prediction(m1_prediction, reason="Gemini client or keys not available")
 
@@ -146,10 +193,10 @@ class GeminiService:
                 parsed["commentary_source"] = f"Gemini ({self._model_name}); unvalidated prose"
                 return parsed
             else:
-                logger.warning(f"Failed to parse JSON from Gemini response: {raw_text[:200]}")
+                logger.warning("Gemini explanation response could not be parsed.")
         except Exception as exc:
-            logger.error(f"Gemini predict failed: {exc}")
-            return self._fallback_prediction(m1_prediction, reason=f"Gemini API error: {exc}")
+            logger.warning("Gemini explanation failed (%s).", type(exc).__name__)
+            return self._fallback_prediction(m1_prediction, reason="Gemini explanation unavailable")
 
         return self._fallback_prediction(m1_prediction, reason="JSON parse failure from Gemini")
 
@@ -271,35 +318,40 @@ class GeminiService:
         recent = topic_data.get("recent_papers", [])
         pillars = f_metrics.get("pillars", {})
 
+        def citation_label(paper):
+            count = paper.get("citations")
+            return f"{count:,}" if count is not None else "count unavailable"
+
         venues_summary = "\n".join([
             f"- {v.get('venue_name')}: {v.get('publication_count', 0)} papers (Rank: {v.get('quartile') or v.get('core_rank') or 'Standard'})"
             for v in venues[:6]
         ])
 
         seminal_summary = "\n".join([
-            f"- '{p.get('title')}' ({p.get('publication_year')}) | {p.get('citations'):,} citations | Venue: {p.get('venue_name')}"
+            f"- '{p.get('title')}' ({p.get('publication_year')}) | {citation_label(p)} citations | Venue: {p.get('venue_name')}"
             for p in seminal[:4]
         ])
 
         recent_summary = "\n".join([
-            f"- '{p.get('title')}' ({p.get('publication_year')}) | {p.get('citations'):,} citations"
+            f"- '{p.get('title')}' ({p.get('publication_year')}) | {citation_label(p)} citations"
             for p in recent[:4]
         ])
 
         prompt = f"""You are a World-Class Scientometrician and Principal Research Advisor at a top university.
 A graduate researcher wants to publish a high-impact research paper on the topic: "{q}".
 
-We crawled the following empirical metadata live from OpenAlex, SCImago, and DOAJ:
+We retrieved the following search matched metadata from OpenAlex and venue ranking snapshots:
 - Standardized Field: {t_info.get('field')} -> {t_info.get('subfield')} ({t_info.get('domain')})
 - Formal Topic Name: {t_info.get('display_name')}
 - Scope: {t_info.get('description')}
 - Total Literature Volume: {t_info.get('total_works_indexed', 0):,} papers indexed
-- 3-Year Publication CAGR: {t_info.get('cagr_3yr_pct', 0)}%
+- 2021–2024 indexed-work CAGR: {str(t_info.get('cagr_3yr_pct')) + '%' if t_info.get('cagr_3yr_pct') is not None else 'Unavailable'}
 - Saturation Assessment: {t_info.get('saturation_state')}
-- Algorithmic Feasibility Score: {f_metrics.get('success_rate_pct', 70)}% ({f_metrics.get('recommendation_tier')})
-- Growth Pillar: {pillars.get('growth_velocity', {}).get('score')}/100 ({pillars.get('growth_velocity', {}).get('summary')})
-- Citation Intensity: {pillars.get('citation_intensity', {}).get('score')}/100 ({pillars.get('citation_intensity', {}).get('summary')})
-- Venue Accessibility: {pillars.get('venue_accessibility', {}).get('score')}/100 ({pillars.get('venue_accessibility', {}).get('summary')})
+- Observed topic activity: {f_metrics.get('research_landscape')}
+- Growth: {pillars.get('growth_velocity', {}).get('summary')}
+- Citation Attention: {pillars.get('citation_intensity', {}).get('summary')}
+- Venue Coverage: {pillars.get('venue_accessibility', {}).get('summary')}
+- Open Access: {pillars.get('oa_dissemination', {}).get('summary')}
 
 Top Publishing Venues in this Area:
 {venues_summary if venues_summary else "General multidisciplinary outlets"}
@@ -310,12 +362,14 @@ Key Historical Seminal Papers:
 Recent Breakthrough Papers (2022-2026):
 {recent_summary if recent_summary else "Active recent preprint activity"}
 
-Task: Provide deep, concrete, actionable academic guidance for an author aiming to write a paper in this topic that gets accepted into a top-tier venue and cited heavily. Do NOT speak in vague platitudes. Give technical, discipline-specific advice.
+These are live indexing and citation signals. They do not measure manuscript quality, novelty, peer-review acceptance, or the probability of publication. The recent-paper records are search matches, not a complete systematic review.
+
+Task: Provide concrete, discipline-specific candidate research questions and methodological guidance. Mark gaps as hypotheses to verify by reading the cited literature. Do not promise acceptance or citation outcomes. Do NOT speak in vague platitudes.
 
 Respond ONLY with valid, raw JSON matching this exact structure:
 {{
   "mode": "G",
-  "executive_summary": "Thorough 2-3 sentence strategic verdict on why this topic is viable or challenging right now based on its CAGR and citation density.",
+  "executive_summary": "Two concise sentences summarizing the observed data and its limits without predicting publication success.",
   "novel_research_gaps": [
     "Specific technical research gap 1 with actionable niche",
     "Specific technical research gap 2 with actionable niche",

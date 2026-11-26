@@ -5,6 +5,7 @@ explicit and never replaced with an invented trajectory. Calendar-year contract:
 publication year through publication year + 2 inclusive.
 """
 import numpy as np
+from datetime import datetime, timezone
 
 
 def clean_id(value):
@@ -23,7 +24,42 @@ def annual_counts(record):
         y = int(item["year"])
         if year <= y <= year + 2:
             counts[y] = counts.get(y, 0) + max(0, int(item.get("cited_by_count", 0)))
-    return [counts.get(year + i, 0) for i in range(3)] if counts else None
+    if counts:
+        return [counts.get(year + i, 0) for i in range(3)]
+    coverage_start = record.get("_scigraph_counts_by_year_coverage_start")
+    if coverage_start is not None and year >= int(coverage_start) and year + 2 <= datetime.now(timezone.utc).year:
+        # OpenAlex omits zero-count years, so an empty but explicitly covered
+        # window is a measured zero trajectory rather than missing history.
+        return [0, 0, 0]
+    return None
+
+
+def observed_openalex_outcome_window(history, start_year, end_year, current_year):
+    """Return a mature OpenAlex citation total only when its ten-year bin is complete.
+
+    OpenAlex ``counts_by_year`` omits zero-count years and only includes its latest
+    ten-year window. A missing year inside that covered range is therefore zero;
+    a target window outside it is unknown, never silently treated as zero.
+    """
+    if not isinstance(history, (list, tuple)):
+        return None
+    first_available_year = int(current_year) - 9
+    last_complete_year = int(current_year) - 1
+    start_year, end_year = int(start_year), int(end_year)
+    if start_year < first_available_year or end_year > last_complete_year or end_year < start_year:
+        return None
+    counts = {}
+    for item in history:
+        if not isinstance(item, dict):
+            continue
+        try:
+            year = int(item["year"])
+            count = int(item.get("cited_by_count", 0))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if start_year <= year <= end_year:
+            counts[year] = counts.get(year, 0) + max(0, count)
+    return sum(counts.values())
 
 
 def number(value, default=0):

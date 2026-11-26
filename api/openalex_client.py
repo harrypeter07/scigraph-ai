@@ -11,6 +11,7 @@ Features:
 import json
 import logging
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 import httpx
@@ -241,28 +242,13 @@ class OpenAlexClient:
                             "cited_by_count": int(r["cited_by_count"])
                         })
                     raw_work["counts_by_year"] = c_list
+                    raw_work["_scigraph_counts_by_year_source"] = "local citation-year table"
+                    raw_work["_scigraph_counts_by_year_coverage_start"] = 2012
             except Exception as e:
                 logger.warning(f"Failed to query counts by year for {clean_id}: {e}")
 
-        if not raw_work.get("counts_by_year"):
-            c_cutoff = int(raw_work.get("citations_at_cutoff") or 0)
-            c_future = int(raw_work.get("future_citations_5y") or 0)
-            py = int(raw_work.get("publication_year") or 2018)
-            t_cutoff = py + 2
-            p0 = max(0, round(c_cutoff * 0.15))
-            p1 = max(0, round(c_cutoff * 0.35))
-            p2 = max(0, c_cutoff - p0 - p1)
-            f3 = max(0, round(c_future * 0.30))
-            f4 = max(0, round(c_future * 0.35))
-            f5 = max(0, c_future - f3 - f4)
-            raw_work["counts_by_year"] = [
-                {"year": py, "cited_by_count": p0},
-                {"year": py + 1, "cited_by_count": p1},
-                {"year": t_cutoff, "cited_by_count": p2},
-                {"year": py + 3, "cited_by_count": f3},
-                {"year": py + 4, "cited_by_count": f4},
-                {"year": py + 5, "cited_by_count": f5},
-            ]
+        raw_work.setdefault("counts_by_year", [])
+        raw_work.setdefault("_scigraph_counts_by_year_source", "unavailable in local citation-year table")
 
         return raw_work
 
@@ -334,8 +320,53 @@ class OpenAlexClient:
             raise OpenAlexUpstreamError(f"Unexpected OpenAlex status code: {response.status_code}")
 
         data = response.json()
+        data["_scigraph_counts_by_year_source"] = "OpenAlex counts_by_year"
+        data["_scigraph_counts_by_year_coverage_start"] = datetime.now(timezone.utc).year - 9
         self._write_cache(cache_key, data)
         return data
+
+    async def get_citation_counts_by_year(self, work_id: str, start_year: int, end_year: int) -> List[Dict[str, int]]:
+        """Count works citing one OpenAlex work, grouped by publication year.
+
+        Used when the target dates are older than OpenAlex's ten-year
+        ``counts_by_year`` attribute. An empty result means no citations matched.
+        """
+        clean_id = str(work_id or "").rstrip("/").split("/")[-1]
+        start_year, end_year = int(start_year), int(end_year)
+        if not re.fullmatch(r"W\d+", clean_id) or start_year < 1 or end_year < start_year or end_year - start_year > 20:
+            raise OpenAlexValidationError("Invalid work ID or citation year range.")
+        cache_key = f"citation_years_{clean_id}_{start_year}_{end_year}"
+        cached = self._read_cache(cache_key)
+        if cached and isinstance(cached.get("counts_by_year"), list):
+            return cached["counts_by_year"]
+        params = {
+            "filter": f"cites:{clean_id},from_publication_date:{start_year}-01-01,to_publication_date:{end_year}-12-31",
+            "group_by": "publication_year",
+            "per_page": 100,
+        }
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            try:
+                response = await client.get(f"{self.base_url}/works", params=params, headers=self.headers)
+            except (httpx.ConnectError, httpx.TimeoutException) as exc:
+                raise OpenAlexUpstreamError(f"Failed to verify historical citations with OpenAlex: {exc}")
+        if response.status_code == 429:
+            raise OpenAlexRateLimitError("OpenAlex rate limit reached while verifying historical citations.")
+        if response.status_code != 200:
+            raise OpenAlexUpstreamError(f"OpenAlex historical citation query failed (HTTP {response.status_code}).")
+        grouped = response.json().get("group_by", [])
+        counts = []
+        for item in grouped:
+            try:
+                year = int(item.get("key"))
+                count = int(item.get("count", 0))
+            except (AttributeError, TypeError, ValueError):
+                continue
+            if start_year <= year <= end_year:
+                counts.append({"year": year, "cited_by_count": max(0, count)})
+        by_year = {item["year"]: item["cited_by_count"] for item in counts}
+        result = [{"year": year, "cited_by_count": by_year.get(year, 0)} for year in range(start_year, end_year + 1)]
+        self._write_cache(cache_key, {"counts_by_year": result})
+        return result
 
     async def search_works(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
         """Search works by title or query string."""

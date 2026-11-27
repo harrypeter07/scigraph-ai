@@ -28,13 +28,19 @@ def client():
 
 def test_served_model_not_constant(client):
     """Verify served model predictions are not constant and achieve Macro-F1 >= 0.37 on heldout test papers."""
-    test_parquet = REPO_ROOT / "data" / "processed" / "test.parquet"
-    assert test_parquet.exists(), "data/processed/test.parquet missing"
-    df_test = pd.read_parquet(test_parquet)
+    if inference_service.forecast_bundle:
+        frame = inference_service.df_works
+        years = inference_service.model_card["strict_temporal_evaluation"]["publication_years"]
+        df_test = frame[frame["publication_year"].isin(years)]
+    else:
+        test_parquet = REPO_ROOT / "data" / "processed" / "test.parquet"
+        assert test_parquet.exists(), "data/processed/test.parquet missing"
+        df_test = pd.read_parquet(test_parquet)
 
     # Sample 15 test papers per class (45 total) for balanced, non-degenerate verification
-    sample = df_test.groupby("impact_class", group_keys=False).apply(
-        lambda g: g.sample(min(15, len(g)), random_state=42)
+    sample = pd.concat(
+        [group.sample(min(15, len(group)), random_state=42) for _, group in df_test.groupby("impact_class")],
+        ignore_index=True,
     )
     preds = []
     actuals = []
@@ -137,6 +143,7 @@ def test_verification_poison_endpoint(client):
     data = res.json()
     assert data["temporal_firewall_intact"] is True
     assert data["max_probability_delta"] < 1e-4
+    assert data["poisoned_probabilities"] == pytest.approx(data["clean_probabilities"], abs=1e-4)
 
 
 def test_verification_receipt_and_reveal_flow(client):

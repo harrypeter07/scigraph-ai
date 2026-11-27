@@ -18,6 +18,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ml.inference_service import inference_service
+from ml.features.builder import FEATURE_GROUPS
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -41,24 +42,33 @@ def test_global_importance_report_exists():
 
 def test_attributions_vary_across_5_diverse_papers():
     """Predict on 5 diverse test papers; assert top-3 attributed features vary by paper."""
-    df_works = pd.read_parquet("data/works.parquet")
-    test_works = df_works[df_works["temporal_split"] == "test"]
+    bundle = inference_service.forecast_bundle
+    if bundle:
+        df_works = inference_service.df_works
+        years = inference_service.model_card["strict_temporal_evaluation"]["publication_years"]
+        test_works = df_works[df_works["publication_year"].isin(years)]
+    else:
+        df_works = pd.read_parquet("data/works.parquet")
+        test_works = df_works[df_works["temporal_split"] == "test"]
 
     # Select 5 papers from different fields with different characteristics
     sample_papers = []
-    for field in test_works["primary_field_name"].dropna().unique()[:5]:
-        field_papers = test_works[test_works["primary_field_name"] == field]
-        sample_papers.append(field_papers.iloc[0].to_dict())
+    fields = test_works["primary_field_name"].dropna().unique()[:5]
+    for field, quantile in zip(fields, (0, .25, .5, .75, 1)):
+        field_papers = test_works[test_works["primary_field_name"] == field].sort_values("citations_at_cutoff")
+        sample_papers.append(field_papers.iloc[round((len(field_papers) - 1) * quantile)].to_dict())
 
     assert len(sample_papers) == 5, f"Expected 5 diverse papers, got {len(sample_papers)}"
 
     top3_tuples = []
     legacy_hardcoded = {0.385, 0.212, 0.142, 0.118, 0.084, 0.059, 0.382, 0.215}
+    feature_names = set(bundle["features"].feature_names if bundle else FEATURE_GROUPS)
 
     for paper in sample_papers:
         res = inference_service.predict(paper)
         attrs = res.get("attributions", [])
-        assert len(attrs) == 14, f"Expected 14 feature attributions, got {len(attrs)}"
+        assert len(attrs) == len(feature_names)
+        assert {item["feature_name"] for item in attrs} == feature_names
 
         # Check normalization
         total_score = sum(a["importance_score"] for a in attrs)

@@ -8,27 +8,28 @@
                     </p>
                 </div>
 
-                <div class="editorial-panel span-12">
-                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; margin-bottom: 1.25rem;">
+                <form class="editorial-panel span-12 workspace-form" id="compareForm" onsubmit="event.preventDefault(); comparePapers();">
+                    <div class="workspace-pair">
                         <div>
-                            <label style="font-size: 0.82rem; font-weight: 600; color: var(--text-ink); margin-bottom: 0.35rem; display: block;">Paper A Identifier</label>
+                            <label class="workspace-label" for="compInputA">Paper A identifier</label>
                             <input type="text" id="compInputA" class="search-input" value="W2752782242" placeholder="OpenAlex ID or DOI...">
                         </div>
                         <div>
-                            <label style="font-size: 0.82rem; font-weight: 600; color: var(--text-ink); margin-bottom: 0.35rem; display: block;">Paper B Identifier</label>
+                            <label class="workspace-label" for="compInputB">Paper B identifier</label>
                             <input type="text" id="compInputB" class="search-input" value="W2147415463" placeholder="OpenAlex ID or DOI...">
                         </div>
                     </div>
-                    <button class="btn-primary" onclick="comparePapers()">Compare Papers at Cutoff</button>
-                </div>
+                    <button class="btn-primary" id="compareRun" type="submit">Compare Papers at Cutoff</button>
+                    <p id="compareStatus" class="workspace-status" role="status"></p>
+                </form>
 
                 <div id="compareResultsArea" class="data-table-wrap span-12" style="display: none;">
                     <table class="editorial-table">
                         <thead>
                             <tr>
-                                <th>Scientometric Metric</th>
-                                <th id="compHeaderA">Paper A</th>
-                                <th id="compHeaderB">Paper B</th>
+                                <th scope="col">Measure</th>
+                                <th scope="col" id="compHeaderA">Paper A</th>
+                                <th scope="col" id="compHeaderB">Paper B</th>
                             </tr>
                         </thead>
                         <tbody id="compareTableBody">

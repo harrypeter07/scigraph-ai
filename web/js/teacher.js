@@ -421,7 +421,8 @@
                 const data = await resp.json();
 
                 if (resBox) resBox.style.display = 'block';
-                document.getElementById('teacherMatchRate').textContent = data.match_rate_percent.toFixed(1) + '%';
+                document.getElementById('teacherMatchRate').textContent = data.valid_count > 0
+                    ? data.match_rate_percent.toFixed(1) + '%' : 'Unavailable';
                 document.getElementById('teacherMatchCount').textContent = String(data.matches);
                 document.getElementById('teacherValidCount').textContent = String(data.valid_count);
 
@@ -448,8 +449,8 @@
 
                     const tdMatch = document.createElement('td');
                     const matchSpan = document.createElement('span');
-                    matchSpan.textContent = r.tier_match ? 'Match' : 'Drift';
-                    matchSpan.style.color = r.tier_match ? 'var(--success-green)' : 'var(--warning-amber)';
+                    matchSpan.textContent = r.live_window == null ? 'Unavailable' : r.tier_match ? 'Match' : 'Drift';
+                    matchSpan.style.color = r.live_window == null ? 'var(--text-secondary)' : r.tier_match ? 'var(--success-green)' : 'var(--warning-amber)';
                     matchSpan.style.fontWeight = '600';
                     tdMatch.appendChild(matchSpan);
 

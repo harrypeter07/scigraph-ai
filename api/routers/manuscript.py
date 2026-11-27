@@ -1,21 +1,23 @@
 """Manuscript upload and evidence-backed reporting."""
 
 import base64
+import json
 import logging
 from datetime import date
 from pathlib import PureWindowsPath
+from typing import Literal
 from urllib.parse import unquote
 
 import anyio
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pypdf.errors import PdfReadError
 from starlette.concurrency import run_in_threadpool
 
 from api.manuscript_pdf import build_report
-from ml.gemini_service import gemini_service
 from ml.manuscript_document import MAX_UPLOAD, extract_document, extract_identity, local_review
-from ml.manuscript_graph import manuscript_graph
-from ml.manuscript_literature import live_literature, merge_literature
+from ml.manuscript_graph import doi_key, manuscript_graph
+from ml.manuscript_literature import is_title_relevant, live_literature, merge_literature
 from ml.manuscript_review import grounded_review
 
 router = APIRouter(prefix="/api/v1/manuscripts", tags=["Manuscripts"])
@@ -23,25 +25,50 @@ logger = logging.getLogger("scigraph.manuscript")
 capacity = anyio.CapacityLimiter(3)
 
 
-def analyze_document(data, filename, title, live, gemini):
-    units, reader = extract_document(data, filename)
+ReviewMode = Literal["current", "llm", "hybrid"]
+
+
+def analyze_document(data, filename, title, live, gemini=False, *, mode=None, progress=None):
+    llm_provider = "LLM" if mode else "Gemini"
+    mode = mode or ("hybrid" if gemini else "current")
+    progress = progress or (lambda *_: None)
+    progress("extract", None, None)
+    units, reader = extract_document(data, filename, progress)
+    if reader is None:
+        progress("extract", len(units), len(units))
     document_title = reader.metadata.title if reader is not None and reader.metadata else None
     title, dois = extract_identity(units, title, document_title)
-    pages, rubric = local_review(units)
+    if mode == "llm":
+        pages = [{
+            "label": unit["label"], "number": unit["number"], "words": len(unit["text"].split()),
+            "status": "Awaiting LLM review", "summary": "", "excerpt": "", "revision": "",
+        } for unit in units]
+        rubric = []
+    else:
+        progress("checklist", None, None)
+        pages, rubric = local_review(units)
     today = date.today()
-    graph = {"topic": None, "topic_neighbors": [], "reference_neighbors": []}
+    graph = {"topic": None, "topic_neighbors": [], "reference_neighbors": [],
+             "inference_ran": False, "neighbors": []}
     forecast = {"status": "insufficient_evidence"}
     local_refs, local_related = [], []
     providers = {}
-    try:
-        index = manuscript_graph()
-        forecast, graph, local_refs, local_related = index.analyze(title, dois, today.year)
-        providers["Corpus and model"] = "Available"
-    except (OSError, ValueError, KeyError, ImportError) as exc:
-        logger.warning("Manuscript model unavailable: %s", type(exc).__name__)
-        providers["Corpus and model"] = "Unavailable"
+    if mode != "llm":
+        progress("graph", None, None)
+        try:
+            index = manuscript_graph()
+            forecast, graph, local_refs, local_related = index.analyze(
+                title, dois, today.year, relevance_check=is_title_relevant,
+            )
+            providers["Corpus and model"] = "Available"
+        except (OSError, ValueError, KeyError, ImportError) as exc:
+            logger.warning("Manuscript model unavailable: %s", type(exc).__name__)
+            providers["Corpus and model"] = "Unavailable"
+    else:
+        forecast = {"status": "off"}
     live_refs, live_related = [], []
     if live:
+        progress("literature", None, None)
         live_related, live_refs, live_status = live_literature(title, dois)
         providers.update(live_status or {"Live literature": "Manuscript title or DOI required"})
     else:
@@ -50,19 +77,42 @@ def analyze_document(data, filename, title, live, gemini):
         *live_refs, *local_refs, *live_related, *local_related,
     ], dois)[:40]
     synthesis = None
-    if gemini:
-        status, synthesis = grounded_review(units, pages, literature, reader)
-        providers[f"Gemini ({gemini_service.model_name})"] = status
+    if mode != "current":
+        status, synthesis = grounded_review(units, pages, literature, reader, progress)
+        providers[llm_provider] = status
+        for page in pages:
+            if page["status"] == "Awaiting LLM review":
+                page["status"] = "Review unavailable"
+                page["summary"] = "Detailed observations were unavailable for this page or section."
     else:
-        providers["Gemini"] = "Off"
+        providers[llm_provider] = "Off"
+    resolved_dois = {doi_key(row.get("doi")) for row in literature if row["kind"] == "Bibliography DOI"}
+    for doi, number in dois.items():
+        references = pages[number - 1].setdefault("references", {"detected": 0, "resolved": 0})
+        references["detected"] += 1
+        references["resolved"] += int(doi in resolved_dois)
     text_count = sum(bool(unit["text"]) for unit in units)
-    visual_count = sum(page["status"] == "Gemini · visual review" for page in pages)
-    notes = [
+    visual_count = sum(page["status"] == "LLM · visual review" for page in pages)
+    research_notes = [
         "Citation tiers compare five-year citation impact within sampled primary-topic and publication-year cohorts. "
         "Peer-review acceptance and scientific validity require independent assessment.",
-        "The local checklist identifies text signals. Review each cited passage in context to judge scientific quality.",
-        "Live citation counts describe related works today. The model uses a separate historical feature snapshot.",
+        "Citation counts on literature records reflect their source and retrieval date.",
     ]
+    limitations = []
+    if rubric:
+        research_notes.append("The checklist identifies passages to verify. A heading or phrase alone cannot establish research quality.")
+    assessed = sum(page["status"].startswith("LLM ·") for page in pages)
+    if mode != "current" and not synthesis:
+        limitations.append("A document-wide assessment was unavailable. Use the page observations and evidence that are shown.")
+    if mode != "current" and assessed < len(units):
+        limitations.append(f"Detailed observations cover {assessed} of {len(units)} {('pages' if reader is not None else 'sections')}.")
+    if live and any(status == "Unavailable" for name, status in providers.items() if name.startswith(("OpenAlex", "Crossref"))):
+        limitations.append("Some literature sources were unavailable. The references shown may be incomplete.")
+    if reader is None:
+        research_notes.append("Word coverage follows document sections. Export to PDF for fixed page numbers and visual review.")
+    if text_count + visual_count < len(units):
+        limitations.append("Some pages or sections could not be read. A searchable PDF may have better coverage.")
+    notes = research_notes + limitations
     evaluation = forecast.get("evaluation")
     if evaluation:
         notes.append(
@@ -71,43 +121,101 @@ def analyze_document(data, filename, title, live, gemini):
             f"{evaluation['heterogeneous_graph']['accuracy']:.1%} on {evaluation['covered_count']:,} comparable papers. "
             "A new draft's accuracy is unknown."
         )
-    if reader is None:
-        notes.append("Word coverage follows document sections. Export to PDF for fixed page numbers and visual review.")
-    if text_count + visual_count < len(units):
-        notes.append("Some pages lack reviewable text. Enable Gemini visual review or upload a searchable PDF.")
     if not title:
         notes.append("Enter the manuscript title to search for related literature and check citation-model coverage.")
     report = {
-        "schema_version": 1, "filename": filename, "title": title, "created_at": today.isoformat(),
+        "schema_version": 1, "filename": filename, "title": title, "created_at": today.isoformat(), "review_mode": mode,
         "unit_type": "page" if reader is not None else "section",
         "coverage": {"total": len(units), "text": text_count, "visual": visual_count,
-                     "gemini": sum(page["status"].startswith("Gemini") for page in pages)},
-        "bibliography": {"dois_detected": len(dois), "doi_records_shown": sum(row["kind"] == "Bibliography DOI" for row in literature)},
+                     "gemini": assessed},
+        "bibliography": {
+            "dois_detected": len(dois),
+            "doi_records_shown": sum(row["kind"] == "Bibliography DOI" for row in literature),
+            "references": [{"doi": doi, "unit": number} for doi, number in dois.items()],
+        },
         "forecast": forecast, "graph": graph, "pages": pages, "rubric": rubric, "literature": literature,
         "synthesis": synthesis, "providers": providers, "notes": notes,
+        "limitations": limitations, "research_notes": research_notes,
     }
+    progress("export", None, None)
     return report | {"pdf_base64": base64.b64encode(build_report(report)).decode("ascii")}
 
 
-@router.post("/analyze")
-async def analyze_manuscript(request: Request, live: bool = False, gemini: bool = False):
-    """Accept raw PDF or DOCX bytes with URL-encoded X-Filename and X-Manuscript-Title headers."""
+async def read_upload(request):
     filename = PureWindowsPath(unquote(request.headers.get("x-filename", ""))).name
     if PureWindowsPath(filename).suffix.lower() not in {".pdf", ".docx"}:
         raise HTTPException(422, "Choose a PDF or a Word .docx file.")
     title = " ".join(unquote(request.headers.get("x-manuscript-title", "")).split())[:240]
+    buffer = bytearray()
+    async for chunk in request.stream():
+        if len(buffer) + len(chunk) > MAX_UPLOAD:
+            raise HTTPException(413, "The maximum file size is 12 MB.")
+        buffer.extend(chunk)
+    return bytes(buffer), filename, title
+
+
+def acquire_review_slot():
     try:
         capacity.acquire_nowait()
     except anyio.WouldBlock as exc:
         raise HTTPException(503, "The review queue is full. Try again in a moment.") from exc
+
+
+@router.post("/analyze")
+async def analyze_manuscript(request: Request, live: bool = False, gemini: bool = False,
+                             mode: ReviewMode | None = None):
+    """Accept raw PDF or DOCX bytes with URL-encoded filename and title headers."""
+    acquire_review_slot()
     try:
-        buffer = bytearray()
-        async for chunk in request.stream():
-            if len(buffer) + len(chunk) > MAX_UPLOAD:
-                raise HTTPException(413, "The maximum file size is 12 MB.")
-            buffer.extend(chunk)
-        return await run_in_threadpool(analyze_document, bytes(buffer), filename, title, live, gemini)
+        upload = await read_upload(request)
+        return await run_in_threadpool(analyze_document, *upload, live, gemini, mode=mode)
     except (ValueError, PdfReadError) as exc:
         raise HTTPException(422, str(exc)) from exc
     finally:
         capacity.release()
+
+
+@router.post("/analyze/stream")
+async def stream_manuscript(request: Request, live: bool = False, mode: ReviewMode = "current"):
+    upload = await read_upload(request)
+
+    async def events():
+        send, receive = anyio.create_memory_object_stream(150)
+
+        def progress(stage, completed, total):
+            anyio.from_thread.run(send.send, {
+                "type": "progress", "stage": stage, "completed": completed, "total": total,
+            })
+
+        async def analyze():
+            async with send:
+                try:
+                    acquire_review_slot()
+                    try:
+                        report = await run_in_threadpool(analyze_document, *upload, live, mode=mode, progress=progress)
+                    finally:
+                        capacity.release()
+                except HTTPException as exc:
+                    await send.send({"type": "error", "detail": exc.detail})
+                except (ValueError, PdfReadError) as exc:
+                    await send.send({"type": "error", "detail": str(exc)})
+                except Exception:
+                    logger.exception("Manuscript review failed")
+                    await send.send({"type": "error", "detail": "The review service could not finish this request."})
+                else:
+                    await send.send({"type": "report", "report": report})
+
+        async with receive, anyio.create_task_group() as group:
+            group.start_soon(analyze)
+            while True:
+                try:
+                    with anyio.move_on_after(10) as idle:
+                        event = await receive.receive()
+                    if idle.cancel_called:
+                        event = {"type": "heartbeat"}
+                    yield json.dumps(event, ensure_ascii=False) + "\n"
+                except anyio.EndOfStream:
+                    break
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})

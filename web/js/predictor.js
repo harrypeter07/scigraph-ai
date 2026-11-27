@@ -158,7 +158,8 @@ function onPresetSelect(id) {
 async function runPrediction() {
     const inputEl = document.getElementById('paperInput');
     const inputVal = inputEl ? inputEl.value.trim() : '';
-    if (!inputVal) return;
+    const button = document.getElementById('btnRunPrediction');
+    if (!inputVal || button.disabled) return;
 
     const empty = document.getElementById('predictionEmptyState');
     const area = document.getElementById('predictionResultsArea');
@@ -166,36 +167,53 @@ async function runPrediction() {
     const loader = document.getElementById('predictionLoadingArea');
     const loadTitle = document.getElementById('predictionLoadingTitle');
     const loadSub = document.getElementById('predictionLoadingSubtitle');
+    const matches = document.getElementById('paperSearchMatches');
+    const matchSelect = document.getElementById('paperSearchMatchSelect');
+    const spinner = loader.querySelector('.sg-spinner');
+    const isIdentifier = /^w\d+$/i.test(inputVal) ||
+        /(?:^|\/)openalex\.org\/w\d+/i.test(inputVal) || /10\.\d{4,9}\/\S+/.test(inputVal);
 
+    button.disabled = inputEl.disabled = true;
+    matches.hidden = true;
     if (empty) empty.style.display = 'none';
     if (area) area.style.display = 'none';
     if (skeleton) skeleton.style.display = 'block';
-    if (loader) loader.style.display = 'none';
+    loader.style.display = 'block';
+    spinner.hidden = false;
+    loadTitle.textContent = isIdentifier ? 'Collecting citation history and preparing the forecast…' : 'Searching OpenAlex for matching titles…';
+    loadSub.textContent = isIdentifier ? 'Checking citation coverage and the comparison group.' : '';
 
     try {
-        const res = await fetch(`/api/v1/papers/predict/${encodeURIComponent(inputVal)}?mode=${currentPredictionMode}`);
+        const route = isIdentifier
+            ? `/api/v1/papers/predict/${encodeURIComponent(inputVal)}?mode=${currentPredictionMode}`
+            : `/api/v1/papers/search?q=${encodeURIComponent(inputVal)}`;
+        const res = await fetch(route);
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            console.error('Prediction Error:', err);
-            if (skeleton) skeleton.style.display = 'none';
-            if (loader) {
-                loader.style.display = 'block';
-                loader.innerHTML = `<div style="color: var(--destructive-red); font-weight: 700; padding: 1rem;">Prediction Error (HTTP ${res.status}): ${err.detail || 'Could not load paper'}</div>`;
+            throw new Error(typeof data.detail === 'string' ? data.detail : `Paper request failed (HTTP ${res.status}).`);
+        }
+        if (!isIdentifier) {
+            if (!data.results?.length) throw new Error('No matching titles found. Try a DOI or OpenAlex ID.');
+            matchSelect.replaceChildren(new Option('Select a paper', ''));
+            for (const item of data.results) {
+                matchSelect.add(new Option(`${item.title} (${item.publication_year || 'year unavailable'}) · ${item.id}`, item.id));
             }
+            matches.hidden = false;
+            loader.style.display = 'none';
+            matchSelect.focus();
             return;
         }
-        const data = await res.json();
-        if (skeleton) skeleton.style.display = 'none';
-        if (loader) loader.style.display = 'none';
         renderPrediction(data);
+        loader.style.display = 'none';
         document.getElementById('paperFieldEvidencePanel')?.scrollIntoView({behavior:'smooth', block:'start'});
     } catch (err) {
-        console.error('Network error connecting to API:', err);
+        loader.style.display = 'block';
+        spinner.hidden = true;
+        loadTitle.textContent = 'Paper could not be loaded';
+        loadSub.textContent = err.message;
+    } finally {
         if (skeleton) skeleton.style.display = 'none';
-        if (loader) {
-            loader.style.display = 'block';
-            loader.innerHTML = `<div style="color: var(--destructive-red); font-weight: 700; padding: 1rem;">Network Error: ${err.message}</div>`;
-        }
+        button.disabled = inputEl.disabled = false;
     }
 }
 

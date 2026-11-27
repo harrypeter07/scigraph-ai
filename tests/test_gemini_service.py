@@ -1,11 +1,35 @@
 import pytest
-from ml.gemini_service import gemini_service
+import httpx
+from ml.gemini_service import GeminiService, gemini_service
 
 def test_gemini_service_initialization():
     assert gemini_service is not None
     assert len(gemini_service._keys) > 0
     assert gemini_service.is_available() is True
     assert gemini_service.get_active_key() is not None
+
+
+def test_structured_requests_rotate_past_a_rate_limited_key(monkeypatch):
+    service = GeminiService()
+    service._keys = ["fixture-rate-limited", "fixture-available"]
+    requests = []
+
+    def reply(request):
+        key = request.headers["x-goog-api-key"]
+        requests.append(key)
+        assert "key" not in request.url.params
+        if key == "fixture-rate-limited":
+            return httpx.Response(429)
+        return httpx.Response(200, json={
+            "candidates": [{"content": {"parts": [{"text": '{"status":"ok"}'}]}}],
+        })
+
+    client = httpx.Client
+    monkeypatch.setattr("ml.gemini_service.httpx.Client",
+                        lambda **kwargs: client(transport=httpx.MockTransport(reply), **kwargs))
+    assert service.generate_json("test") == {"status": "ok"}
+    assert service.generate_json("test again") == {"status": "ok"}
+    assert requests == ["fixture-rate-limited", "fixture-available", "fixture-available"]
 
 def test_gemini_fallback_prediction():
     m1_sample = {

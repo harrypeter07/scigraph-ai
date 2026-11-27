@@ -6,7 +6,6 @@ from urllib.parse import urlsplit
 
 from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.units import inch
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 INK = colors.HexColor("#162B24")
@@ -51,74 +50,145 @@ def build_report(report):
         ]))
         return table
 
+    def grid(items, columns=2):
+        rows = [items[start:start + columns] for start in range(0, len(items), columns)]
+        single_last_cell = columns == 2 and len(rows[-1]) == 1
+        rows[-1] += [""] * (columns - len(rows[-1]))
+        table = Table(rows, colWidths=[doc.width / columns] * columns, hAlign="LEFT")
+        layout = [
+            ("ROWBACKGROUNDS", (0, 0), (-1, -1), [PALE, colors.white]),
+            ("GRID", (0, 0), (-1, -1), .5, LINE),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 11), ("RIGHTPADDING", (0, 0), (-1, -1), 11),
+            ("TOPPADDING", (0, 0), (-1, -1), 9), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ]
+        if single_last_cell:
+            layout.append(("SPAN", (0, -1), (1, -1)))
+        table.setStyle(TableStyle(layout))
+        return table
+
     story.extend([
         paragraph("SCIGRAPH / MANUSCRIPT REVIEW", tag),
         paragraph(report["title"] or report["filename"], title),
-        paragraph(f"{report['created_at']}   |   {report['coverage']['total']} {report['unit_type']}s"
-                  f"   |   {report['coverage']['text']} with extracted text", note),
-        paragraph("Sources checked: " + "  /  ".join(
-            f"{name} · {status}" for name, status in report["providers"].items()), note),
+        paragraph(f"{report['filename']}  |  {report['created_at']}", note),
     ])
+    coverage = report["coverage"]
+    synthesis = report["synthesis"]
+    bibliography = report["bibliography"]
+    counts = [
+        (f"{report['unit_type'].capitalize()}s in draft", coverage["total"]),
+        ("Priority revisions", len(synthesis["priorities"]) if synthesis else "—"),
+        ("Bibliography matches", f"{bibliography['doi_records_shown']}/{bibliography['dois_detected']}"),
+        ("Literature records", len(report["literature"])),
+    ]
+    story.append(grid([[paragraph(label, note), paragraph(value, tag)] for label, value in counts], columns=4))
+    story.append(Spacer(1, 12))
+    if report.get("limitations"):
+        story.append(card([paragraph("Coverage to keep in mind", tag),
+                           *(paragraph(warning, note) for warning in report["limitations"])]))
     estimate = report["forecast"]
     if estimate["status"] == "experimental":
         forecast_title = f"{estimate['tier']} citation tier"
         probabilities = "  /  ".join(f"{label} {value:.0%}" for label, value in estimate["probabilities"].items())
-        details = f"{estimate['model']} · {probabilities}"
+        details = probabilities
     else:
         forecast_title = "Citation estimate unavailable"
         details = "The manuscript has insufficient comparable model evidence."
-    story.append(card([
-        paragraph(forecast_title, head), paragraph(details),
-        paragraph("Experimental five-year citation estimate for comparable papers. Use the revision findings below to assess publication readiness.", note),
-    ]))
-    story.append(Spacer(1, 7))
-    for warning in report["notes"]:
-        story.append(paragraph(warning, note))
-    synthesis = report["synthesis"]
     if synthesis:
-        heading("Manuscript assessment")
-        story.append(paragraph(synthesis["overview"]))
-        for name in ("strengths", "priorities"):
-            if synthesis[name]:
-                heading("Strengths" if name == "strengths" else "Priority revisions")
+        if synthesis["overview"]:
+            heading("Manuscript assessment")
+            story.append(paragraph(synthesis["overview"]))
+        for name in ("priorities", "strengths"):
+            if not synthesis[name]:
+                continue
+            heading("Strengths to preserve" if name == "strengths" else "Priority revisions")
+            cells = []
             for finding in synthesis[name]:
                 label = report["pages"][finding["unit"] - 1]["label"]
                 refs = ", ".join(finding["literature_ids"])
-                story.append(KeepTogether([
-                    paragraph(finding["finding"], tag),
-                    paragraph(f"{label} · {finding['quote']}" + (f" · {refs}" if refs else ""), note),
-                    paragraph(finding["action"]),
-                ]))
-    heading("Revision checklist")
+                cells.append([
+                    paragraph(label, tag),
+                    paragraph(finding["finding"]),
+                    *([paragraph("Next step", tag), paragraph(finding["action"], note)] if finding["action"] else []),
+                    paragraph("Evidence: " + finding["quote"] + (f" | Sources {refs}" if refs else ""), note),
+                ])
+            if name == "priorities" and len(cells) > 1:
+                story.extend([grid(cells[:1], columns=1), Spacer(1, 8), grid(cells[1:])])
+            else:
+                story.append(grid(cells))
+    if report["rubric"]:
+        heading("Revision checklist")
+    checklist = []
     for item in report["rubric"]:
         label = report["pages"][item["unit"] - 1]["label"] if item["unit"] else "No matching phrase detected"
-        story.append(KeepTogether([
+        checklist.append([
             paragraph(f"{item['area']} · {item['status']}", tag),
             paragraph(f"{label} · {item['quote']}" if item["quote"] else label, note),
             paragraph(item["action"]),
+        ])
+    if checklist:
+        story.append(grid(checklist))
+    if estimate["status"] != "off":
+        story.append(card([
+            paragraph(forecast_title, tag), paragraph(details),
+            paragraph("Experimental five-year citation estimate for comparable papers.", note),
+            *([paragraph("Graph comparison: " + " / ".join(
+                f"{label} {value:.1%}" for label, value in estimate["graph_probabilities"].items()), note)]
+                if estimate.get("graph_probabilities") else []),
         ]))
+    neighbors = report["graph"].get("neighbors", [])
+    if neighbors:
+        heading("Indexed research connections")
+        if report["graph"].get("topic"):
+            story.append(paragraph(f"Topic shared by indexed neighbors: {report['graph']['topic']}", note))
+        for row in neighbors:
+            work_id = str(row["work_id"]).rsplit("/", 1)[-1]
+            source_url = f"https://openalex.org/{work_id}" if work_id.startswith("W") and work_id[1:].isdigit() else None
+            relationships = " · ".join("Indexed reference" if value == "reference" else "Topic neighbor"
+                                       for value in row.get("relationships", [row["relationship"]]))
+            story.append(KeepTogether([
+                linked_paragraph(row["title"], source_url),
+                paragraph(f"{relationships} · {row['publication_year']}", note),
+            ]))
     heading("Literature evidence")
+    sources = []
     for row in report["literature"]:
+        unit = report["pages"][row["unit"] - 1]["label"] if row.get("unit") else ""
         description = " · ".join(filter(None, [row["kind"], str(row["publication_year"] or ""),
-                                               row["source"]]))
-        story.append(KeepTogether([
+                                               row["source"], unit]))
+        abstract = row.get("abstract") or ""
+        sources.append([
             linked_paragraph(f"{row['id']} · {row['title']}", row["url"]),
             paragraph(description, note),
-            *([paragraph(row["abstract"][:480] + ("…" if len(row["abstract"]) > 480 else ""), note)] if row.get("abstract") else []),
-            *([linked_paragraph(row["url"], row["url"], note)] if row["url"] else []),
-        ]))
-    if not report["literature"]:
+            *([paragraph(abstract[:230] + ("…" if len(abstract) > 230 else ""), note)] if abstract else []),
+        ])
+    if sources:
+        story.append(grid(sources))
+    else:
         story.append(paragraph("No verified literature records were found for this manuscript.", note))
     heading("Page and section coverage")
     for page in report["pages"]:
-        items = [paragraph(f"{page['label']} · {page['status']}", tag), paragraph(page["summary"])]
+        reviewed = page["status"].endswith(("excerpt verified", "visual review"))
+        status = "Detailed observations" if reviewed else "Text available" if page["words"] else "Needs a readable copy"
+        items = [paragraph(f"{page['label']} · {status}", tag)]
+        if page["summary"] and (page["words"] or reviewed):
+            items.append(paragraph(page["summary"]))
         if page["excerpt"]:
             items.append(paragraph(page["excerpt"], note))
         if page["revision"]:
             items.append(paragraph(page["revision"]))
+        if page.get("references"):
+            references = page["references"]
+            items.append(paragraph(f"Bibliography evidence: {references['resolved']} of {references['detected']} DOI records matched.", note))
         story.append(KeepTogether(items))
+    if report.get("research_notes"):
+        heading("How to interpret the evidence")
+        for item in report["research_notes"]:
+            story.append(paragraph(item, note))
     def footer(canvas, document):
-        width, _ = document.pagesize
+        width, height = document.pagesize
+        canvas.setFillColor(GREEN)
+        canvas.rect(0, height - 7, width, 7, fill=True, stroke=False)
         canvas.setStrokeColor(LINE)
         canvas.line(50, 37, width - 50, 37)
         canvas.setFont("Helvetica", 8)

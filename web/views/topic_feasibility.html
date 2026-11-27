@@ -11,7 +11,7 @@
                     <div class="editorial-card span-12">
                         <div class="card-header-flex">
                             <span class="card-kicker">Research Ideation & Topic Validation</span>
-                            <div class="engine-segmented-control" role="tablist">
+                            <div class="engine-segmented-control" role="group" aria-label="Topic analysis mode">
                                 <button type="button" class="seg-btn active" id="topicModeBtnM" onclick="setPredictionMode('M')">
                                     <span>Mode M (Scientometrics)</span>
                                 </button>
@@ -22,7 +22,7 @@
                         </div>
 
                         <div class="topic-search-wrap" style="margin-top: 0.85rem;">
-                            <input type="text" id="topicSearchInput" class="topic-input" onkeydown="if(event.key==='Enter') evaluateTopicFromInput()" placeholder="Enter keyword or topic (e.g. Graph Neural Networks for Drug Discovery, Quantum Error Correction, Multimodal LLM)..." />
+                            <input type="text" id="topicSearchInput" class="topic-input" aria-label="Research topic" onkeydown="if(event.key==='Enter') evaluateTopicFromInput()" placeholder="Enter a topic, e.g. Quantum Error Correction" />
                                 <button type="button" class="btn btn-primary" id="btnEvaluateTopic" onclick="evaluateTopicFromInput()" style="padding: 0.65rem 1.25rem;">
                                 Explore Topic
                             </button>
@@ -44,15 +44,15 @@
                     </div>
 
                     <!-- Loading State -->
-                    <div id="topicLoadingCard" class="editorial-card span-12" style="display: none; text-align: center; padding: 2.5rem 1rem;">
+                    <div id="topicLoadingCard" class="editorial-card span-12" role="status" style="display: none; text-align: center; padding: 2.5rem 1rem;">
                         <div class="spinner" style="margin: 0 auto 1rem; width: 28px; height: 28px; border: 3px solid rgba(36,107,80,0.2); border-top-color: var(--accent-forest); border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
                         <div style="font-size: 0.95rem; font-weight: 600; color: var(--text-ink);">Checking research sources…</div>
                         <div style="font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.35rem;">Loading OpenAlex search results and available venue ranking records.</div>
                     </div>
 
                     <!-- Error State -->
-                    <div id="topicErrorCard" class="editorial-card span-12" style="display: none; background-color: #FEF2F2; border-color: #FCA5A5; color: #991B1B;">
-                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                    <div id="topicErrorCard" class="editorial-card span-12" style="display: none;" role="status">
+                        <div class="workspace-action-row">
                             <div>
                                 <strong style="font-size: 0.88rem;">Topic Evaluation Error:</strong>
                                 <span id="topicErrorMessage" style="font-size: 0.84rem; margin-left: 0.4rem;"></span>
@@ -155,7 +155,7 @@
                                     <p id="topicExecutiveSummaryText" style="font-size: 0.86rem; color: var(--text-ink); margin: 0.35rem 0 0; line-height: 1.55;"></p>
                                 </div>
 
-                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; margin-top: 1rem;">
+                                <div class="workspace-auto-grid topic-publication-grid">
                                     <!-- Novel Gaps -->
                                     <div>
                                         <h4 style="font-size: 0.84rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-ink); margin: 0 0 0.6rem; display: flex; align-items: center; gap: 0.4rem;">

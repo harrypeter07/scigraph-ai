@@ -117,7 +117,7 @@ function renderForecastEvidence(data) {
 async function loadVerifiedExamplePresets(evidence) {
     const select = document.getElementById('presetPaperSelect');
     if (!select) return;
-    for (const path of ['/data/verified_examples.json', '/static/data/verified_examples.json']) {
+    for (const path of ['/static/data/verified_examples.json', '/data/verified_examples.json']) {
         try {
             const response = await fetch(path, {cache:'no-store'});
             if (!response.ok) continue;

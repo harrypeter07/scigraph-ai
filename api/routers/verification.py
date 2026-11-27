@@ -327,12 +327,12 @@ async def spotcheck_live_openalex(n: int = Query(20, ge=1, le=50)):
     df_test = pd.read_parquet(test_path)
     sample = df_test.sample(n=min(n, len(df_test)), random_state=random.randint(1, 10000))
 
-    headers = {"User-Agent": f"SciGraphVerification/2.0 (mailto:{settings.OPENALEX_POLITE_EMAIL})"}
-
     async def fetch_paper_live(client: httpx.AsyncClient, wid: str):
-        url = f"https://api.openalex.org/works/{wid}?select=id,title,publication_year,primary_topic,counts_by_year,cited_by_count&mailto={settings.OPENALEX_POLITE_EMAIL}"
+        url = f"{openalex_client.base_url}/works/{wid}"
+        params = {"select": "id,title,publication_year,primary_topic,counts_by_year,cited_by_count",
+                  "mailto": settings.OPENALEX_POLITE_EMAIL}
         try:
-            resp = await client.get(url, headers=headers)
+            resp = await client.get(url, params=params, headers=openalex_client.headers)
             if resp.status_code == 200:
                 return resp.json()
         except Exception:
@@ -496,10 +496,11 @@ async def run_leakage_controls(work_id: str):
             "citations_added": 100000,
             "target_year": fut_yr,
             "result_citations_at_cutoff": neg_pred["citations_at_cutoff"],
+            "probabilities": neg_probs,
             "max_probability_delta": float(neg_prob_delta),
             "citations_at_cutoff_delta": float(neg_cits_delta),
             "passed": negative_passed,
-            "verdict": "PASSED: Zero Temporal Leakage (Strict Cutoff Firewall Verified)" if negative_passed else "FAILED: Leakage Detected"
+            "verdict": "Future citations did not change this forecast or its cutoff count." if negative_passed else "Future citations changed this forecast or its cutoff count."
         },
         "positive_control": {
             "description": "Injected +50 citations to cutoff year (pre-cutoff historical). Features and probabilities must change.",
@@ -527,10 +528,12 @@ async def test_poison_invariance(work_id: str):
         "poison_injected_year": neg["target_year"],
         "poison_citations_added": neg["citations_added"],
         "clean_probabilities": res["baseline"]["probabilities"],
-        "poisoned_probabilities": neg["result_citations_at_cutoff"],
+        "poisoned_probabilities": neg["probabilities"],
+        "poisoned_citations_at_cutoff": neg["result_citations_at_cutoff"],
         "max_probability_delta": neg["max_probability_delta"],
         "temporal_firewall_intact": neg["passed"],
-        "verdict": neg["verdict"]
+        "verdict": neg["verdict"],
+        "positive_control": res["positive_control"],
     }
 
 

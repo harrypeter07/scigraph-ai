@@ -1,22 +1,25 @@
 // SciGraph 2.4 PRO - Navigation & Mode Synchronization
 
-let currentTopicMode = 'G';
+let currentTopicMode = 'M';
 let currentPredictionMode = 'M';
 
         function switchTab(viewId) {
+            const targetView = document.getElementById(viewId);
+            if (!targetView) return;
+            const changed = !targetView.classList.contains('active');
+            const fromDrawer = document.body.classList.contains('mobile-nav-open');
             document.querySelectorAll('.view-pane').forEach(el => el.classList.remove('active'));
             document.querySelectorAll('.nav-link').forEach(el => {
                 el.classList.remove('active');
                 el.removeAttribute('aria-current');
             });
 
-            const targetView = document.getElementById(viewId);
-            if (targetView) targetView.classList.add('active');
+            targetView.classList.add('active');
 
             const idMap = {
                 'viewManuscript': { link: 'tabLinkManuscript', title: 'Manuscript Review' },
-                'viewTeacherVerify': { link: 'tabLinkTeacherVerify', title: 'Verify Our Work' },
-                'viewPredictor': { link: 'tabLinkPredictor', title: 'Citation Impact Predictor' },
+                'viewTeacherVerify': { link: 'tabLinkTeacherVerify', title: 'Held-Out Verification' },
+                'viewPredictor': { link: 'tabLinkPredictor', title: 'Published Paper Forecast' },
                 'viewTopicFeasibility': { link: 'tabLinkTopicFeasibility', title: 'Topic Feasibility' },
                 'viewVerifyLab': { link: 'tabLinkVerify', title: 'Verification Lab' },
                 'viewAudit': { link: 'tabLinkAudit', title: 'Temporal & Leakage Audit' },
@@ -30,7 +33,9 @@ let currentPredictionMode = 'M';
                     navLink.classList.add('active');
                     navLink.setAttribute('aria-current', 'page');
                 }
-                safeSetText('activeBreadcrumb', idMap[viewId].title);
+                const breadcrumb = document.getElementById('activeBreadcrumb');
+                safeSetText(breadcrumb, idMap[viewId].title);
+                breadcrumb.title = idMap[viewId].title;
             }
 
             // Sync Topbar Center Pills
@@ -47,8 +52,12 @@ let currentPredictionMode = 'M';
             }
 
             // Close mobile menu drawer on selection
-            if (typeof closeMobileMenu === 'function') {
-                closeMobileMenu();
+            closeMobileMenu();
+            if (changed) window.scrollTo({top: 0});
+            if (fromDrawer) {
+                const heading = targetView.querySelector('h1') || targetView;
+                heading.tabIndex = -1;
+                heading.focus({preventScroll: true});
             }
 
             // Lazy load data for tabs when selected
@@ -62,6 +71,7 @@ let currentPredictionMode = 'M';
             if (viewId === 'viewVerifyLab') loadVerifySummary();
             if (viewId === 'viewAudit') loadAuditResults();
             if (viewId === 'viewBenchmarks') loadBenchmarks();
+            if (viewId === 'viewPredictor' && typeof cy !== 'undefined' && cy) requestAnimationFrame(() => cy?.resize());
         }
 
 
@@ -101,8 +111,14 @@ let currentPredictionMode = 'M';
             const syncBtn = (idM, idG) => {
                 const bM = document.getElementById(idM);
                 const bG = document.getElementById(idG);
-                if (bM) bM.classList.toggle('active', isM);
-                if (bG) bG.classList.toggle('active', !isM);
+                if (bM) {
+                    bM.classList.toggle('active', isM);
+                    bM.setAttribute('aria-pressed', String(isM));
+                }
+                if (bG) {
+                    bG.classList.toggle('active', !isM);
+                    bG.setAttribute('aria-pressed', String(!isM));
+                }
             };
             syncBtn('topbarModeBtnM', 'topbarModeBtnG');
             syncBtn('predModeBtnM', 'predModeBtnG');
@@ -131,17 +147,35 @@ let currentPredictionMode = 'M';
             }
         }
 
-        function toggleMobileMenu() {
-            const sidebar = document.querySelector('aside.app-sidebar');
+        const mobileWorkspace = window.matchMedia('(max-width: 900px)');
+        function setMobileMenu(isOpen, restoreFocus = false) {
+            const sidebar = document.getElementById('workspaceSidebar');
             const overlay = document.getElementById('mobileNavOverlay');
-            if (sidebar) sidebar.classList.toggle('open');
-            if (overlay) overlay.classList.toggle('open');
+            const toggle = document.getElementById('mobileMenuBtn');
+            const main = document.querySelector('.app-main');
+            const open = mobileWorkspace.matches && isOpen;
+            const wasOpen = document.body.classList.contains('mobile-nav-open');
+            sidebar.classList.toggle('open', open);
+            sidebar.inert = mobileWorkspace.matches && !open;
+            main.inert = open;
+            overlay.classList.toggle('open', open);
+            document.body.classList.toggle('mobile-nav-open', open);
+            toggle.setAttribute('aria-expanded', String(open));
+            if (open) document.getElementById('mobileNavClose').focus();
+            else if (wasOpen && restoreFocus && mobileWorkspace.matches) toggle.focus();
         }
 
-        function closeMobileMenu() {
-            const sidebar = document.querySelector('aside.app-sidebar');
-            const overlay = document.getElementById('mobileNavOverlay');
-            if (sidebar) sidebar.classList.remove('open');
-            if (overlay) overlay.classList.remove('open');
+        function toggleMobileMenu() {
+            setMobileMenu(!document.body.classList.contains('mobile-nav-open'), true);
         }
+
+        function closeMobileMenu(restoreFocus = false) {
+            setMobileMenu(false, restoreFocus);
+        }
+
+        mobileWorkspace.addEventListener('change', () => closeMobileMenu());
+        document.addEventListener('DOMContentLoaded', () => closeMobileMenu());
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && document.body.classList.contains('mobile-nav-open')) closeMobileMenu(true);
+        });
 

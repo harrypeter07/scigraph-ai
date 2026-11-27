@@ -1,4 +1,5 @@
 import base64
+import json
 from io import BytesIO
 from zipfile import ZipFile
 
@@ -41,7 +42,7 @@ def test_pdf_upload_reports_every_page_and_generates_download():
     assert report["providers"]["Live literature"] == "Off"
     assert report["forecast"]["evaluation"]["test_year"] == 2020
     assert report["forecast"]["model"] == "Title-only neural baseline"
-    assert sum(report["forecast"]["graph_probabilities"].values()) == pytest.approx(1)
+    assert sum(report["forecast"]["probabilities"].values()) == pytest.approx(1)
     pages = PdfReader(BytesIO(base64.b64decode(report["pdf_base64"]))).pages
     text = "\n".join(page.extract_text() for page in pages)
     assert "Revision checklist" in text and "Page 2" in text
@@ -133,3 +134,39 @@ def test_upload_rejects_oversize_and_invalid_content():
     assert client.post("/api/v1/manuscripts/analyze", content=b"not a PDF", headers=headers).status_code == 422
     assert client.post("/api/v1/manuscripts/analyze", content=b"x" * (12 * 1024 * 1024 + 1),
                        headers=headers).status_code == 413
+
+
+def test_long_manuscript_stream_delivers_real_progress_and_report():
+    document = BytesIO()
+    pdf = Canvas(document)
+    pdf.setTitle("Temporal Citation Forecasting Evaluation Protocol")
+    for number in range(1, 101):
+        pdf.drawString(50, 720, f"Methods: Protocol for evaluation case {number}.")
+        pdf.showPage()
+    pdf.save()
+    client = TestClient(app)
+    response = client.post("/api/v1/manuscripts/analyze/stream?mode=current",
+                           content=document.getvalue(), headers={"X-Filename": "long-review.pdf"})
+    assert response.status_code == 200
+    events = [json.loads(line) for line in response.iter_lines()]
+    measured = [event["completed"] for event in events
+                if event.get("stage") == "extract" and event.get("total") == 100]
+    assert measured == sorted(measured)
+    assert measured[0] == 0 and 50 in measured and measured[-1] == 100
+    assert events[-2]["stage"] == "export"
+    report = events[-1]["report"]
+    assert report["review_mode"] == "current"
+    assert report["coverage"]["text"] == len(report["pages"]) == 100
+    assert report["pages"][-1]["label"] == "Page 100"
+    extracted = "\n".join(page.extract_text() for page in
+                          PdfReader(BytesIO(base64.b64decode(report["pdf_base64"]))).pages)
+    assert "Page 100" in extracted
+
+
+def test_unrelated_graph_matches_do_not_support_an_outlook():
+    index = manuscript_graph()
+    title = "Citation-Aware Forecasting of Scientific Paper Impact"
+    forecast, graph, _, _ = index.analyze(title, [], 2026, relevance_check=is_title_relevant)
+    assert graph["topic"] is None
+    assert graph["topic_neighbors"] == []
+    assert forecast["status"] == "insufficient_evidence"

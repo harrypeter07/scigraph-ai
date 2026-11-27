@@ -48,7 +48,13 @@ def is_title_relevant(query, candidate, abstract=""):
     query_terms = _topic_terms(query)
     if len(query_terms) < 2:
         return False
-    candidate_terms = _topic_terms(f"{candidate} {abstract}")
+    candidate_title_terms = _topic_terms(candidate)
+    candidate_terms = candidate_title_terms | _topic_terms(abstract)
+    visual_terms = {"image", "vision", "visual", "imagery", "photograph", "video"}
+    if query_terms & {"image", "vision"} and not candidate_title_terms & visual_terms:
+        return False
+    if "citation" in query_terms and "citation" not in candidate_terms:
+        return False
     shared = query_terms & candidate_terms
     anchors = query_terms & RELATED_DOMAIN_ANCHORS
     return len(shared) >= 2 and (not anchors or bool(anchors & candidate_terms))

@@ -459,16 +459,35 @@ function renderSubgraph(data, containerId) {
             });
         }
 
-        tableBody.innerHTML = influenceRows.map(r => `
-            <tr onclick="focusGraphNode('${r.id}')" title="Click to inspect this entity">
-                <td style="font-weight: 600; color: var(--accent-blue);">${r.entity}</td>
-                <td><span style="font-family: var(--font-mono); font-size: 0.68rem;">${r.type}</span></td>
-                <td>${r.signal}</td>
-                <td><span class="insp-impact-badge ${r.dir}">${r.delta}</span></td>
-            </tr>
-        `).join('');
+        const rows = influenceRows.map(item => {
+            const row = document.createElement('tr');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'graph-node-link';
+            button.textContent = item.entity;
+            button.addEventListener('click', () => focusGraphNode(item.id));
+            row.addEventListener('click', event => {
+                if (event.target !== button) focusGraphNode(item.id);
+            });
+            row.insertCell().append(button);
+            row.insertCell().textContent = item.type;
+            row.insertCell().textContent = item.signal;
+            const badge = document.createElement('span');
+            badge.className = `insp-impact-badge ${item.dir}`;
+            badge.textContent = item.delta;
+            row.insertCell().append(badge);
+            return row;
+        });
+        tableBody.replaceChildren(...rows);
     }
 
+    if (typeof cytoscape !== 'function') {
+        const message = document.createElement('p');
+        message.className = 'graph-unavailable';
+        message.textContent = 'The graph could not load. Reload the page to retry. The connected records remain below.';
+        container.replaceChildren(message);
+        return;
+    }
     if (container._cy) {
         try { container._cy.destroy(); } catch (e) {}
     }

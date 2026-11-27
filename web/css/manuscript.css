@@ -12,10 +12,10 @@
 }
 
 .manuscript {
-    --ms-ink: #edf6f0;
-    --ms-muted: #a7b9b0;
-    --ms-panel: #121c1b;
-    --ms-border: #293d36;
+    --ms-ink: var(--text-ink);
+    --ms-muted: var(--text-secondary);
+    --ms-panel: var(--bg-surface);
+    --ms-border: var(--border-strong);
     --ms-green: #a6e8c6;
     color: var(--ms-ink);
     max-width: 1280px;
@@ -41,10 +41,19 @@
 .ms-title-label { display: flex; justify-content: space-between; margin: 1.2rem 0 .4rem; font-weight: 650; }
 .ms-title-input { display: block; width: 100%; padding: .72rem .8rem; border: 1px solid var(--ms-border); border-radius: 8px; background: #0e1716; color: var(--ms-ink); font: inherit; }
 .ms-title-input::placeholder { color: #92a69b; }
-.ms-options { display: grid; gap: .8rem; margin: 1.15rem 0 1.35rem; }
+.ms-form { scroll-margin-top: calc(var(--header-height) + 1rem); }
+.ms-options { margin: 1.15rem 0 1.35rem; }
 .ms-options label { display: flex; gap: .6rem; align-items: baseline; cursor: pointer; }
 .ms-options input { accent-color: var(--ms-green); }
 .ms-options small { display: block; color: var(--ms-muted); margin-top: .1rem; }
+.ms-options select { width: 100%; margin: .35rem 0; }
+.ms-settings { padding: .7rem .85rem; border: 1px solid var(--ms-border); border-radius: 8px; }
+.ms-settings summary { cursor: pointer; font-weight: 700; }
+.ms-settings[open] summary { margin-bottom: .65rem; }
+.ms-literature-setting { padding-top: .8rem; margin-top: .75rem; border-top: 1px solid var(--ms-border); }
+.ms-progress:not([hidden]) { display: flex; align-items: center; gap: .8rem; }
+.ms-progress progress { flex: 1; width: 100%; accent-color: var(--ms-green); }
+.ms-progress button { font: inherit; cursor: pointer; color: var(--ms-green); background: transparent; border: 0; padding: .45rem; }
 .ms-button { display: inline-flex; align-items: center; justify-content: center; gap: .6rem; padding: .65rem .95rem; font: 700 .85rem var(--font-sans); background: var(--ms-green); color: #102b21; border: 1px solid transparent; border-radius: 8px; cursor: pointer; text-decoration: none; }
 .ms-button:hover { background: #c1f3d7; }
 .ms-button:disabled { opacity: .65; cursor: wait; }
@@ -56,32 +65,100 @@
 .ms-explainer dl > div:last-child { border-bottom: 0; padding-bottom: 0; }
 .ms-explainer dt { color: var(--ms-green); font-weight: 700; margin-bottom: .23rem; }
 .ms-explainer dd { color: var(--ms-muted); font-size: .9rem; }
-.ms-results { margin-top: 2.5rem; }
+.ms-results { margin-top: 2.5rem; scroll-margin-top: calc(var(--header-height) + 1rem); }
 .ms-results[hidden] { display: none; }
-.ms-report-header { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: .9rem; margin-bottom: 1rem; }
-.ms-report-header h2 { font: 600 clamp(1.7rem, 4vw, 2.6rem)/1.1 var(--font-editorial); overflow-wrap: anywhere; }
-.ms-report-header p, .ms-muted { color: var(--ms-muted); }
-.ms-report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 1rem; }
-.ms-stack { display: grid; gap: 1rem; align-content: start; min-width: 0; }
-.ms-panel h2 + p { margin-top: .55rem; }
-.ms-estimate { font: 600 2rem var(--font-editorial); color: var(--ms-green); margin-top: .7rem; }
-.ms-bar-row { display: grid; grid-template-columns: 4rem minmax(0, 1fr) 3rem; gap: .4rem; align-items: center; margin-top: .4rem; }
-.ms-bar-row progress { width: 100%; accent-color: var(--ms-green); height: .6rem; }
-.ms-papers { list-style: none; }
-.ms-papers li, .ms-detail { border-top: 1px solid var(--ms-border); padding-block: .66rem; margin-top: .6rem; overflow-wrap: anywhere; }
-.ms-panel a:not(.ms-button) { color: var(--ms-green); }
-.ms-detail summary { cursor: pointer; font-weight: 650; }
-.ms-detail > p { margin-top: .5rem; }
-.ms-meta { color: var(--ms-muted); font-size: .78rem; margin-block: .2rem .4rem; }
-.ms-abstract { color: var(--ms-muted); font-size: .84rem; line-height: 1.55; margin-block: .45rem; }
-.ms-evidence { border-left: 2px solid #568275; padding-left: .65rem; color: var(--ms-muted); margin-block: .55rem; }
-.ms-report-grid .ms-full { grid-column: 1 / -1; }
-.ms-graph-strip { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .65rem; }
-.ms-graph-strip span { padding: .38rem .6rem; border: 1px solid var(--ms-border); border-radius: 6px; }
+.ms-report-sheet {
+    --paper-ink: #182a24;
+    --paper-muted: #50645a;
+    --paper-accent: #1a6249;
+    --paper-border: #d5e1da;
+    --paper-tint: #eaf3ed;
+    --paper-card: #fff;
+    --sheet-padding: clamp(1rem, 3.1vw, 2.4rem);
+    color: var(--paper-ink);
+    background: #f8faf8;
+    color-scheme: light;
+    border: 1px solid var(--paper-border);
+    border-top: 5px solid var(--accent-forest);
+    border-radius: var(--tile-radius);
+    font-size: .92rem;
+    line-height: 1.58;
+    overflow-wrap: anywhere;
+}
+.ms-report-sheet :focus-visible { outline: 2px solid var(--paper-accent); outline-offset: 3px; }
+.ms-report-header { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; padding: var(--sheet-padding); gap: 1rem; }
+.ms-report-title { flex: 1 1 23rem; min-width: 0; }
+.ms-report-kicker { font-weight: 700; color: var(--paper-accent); font-size: .8rem; margin-bottom: .4rem; }
+.ms-report-header h2 { font: 600 clamp(1.95rem, 3.3vw, 2.6rem)/1.08 var(--font-editorial); letter-spacing: -.024em; margin-bottom: .55rem; }
+.ms-report-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+.ms-report-download {
+    display: inline-block; border: 1px solid transparent; border-radius: 8px; background: var(--paper-accent);
+    color: #fff; text-decoration: none; font-weight: 700; padding: .55rem .9rem;
+}
+.ms-report-download:hover { background: #104d37; }
+.ms-subtext { color: var(--paper-muted); font-size: .84rem; }
+.ms-report-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-inline: var(--sheet-padding); border: 1px solid var(--paper-border); border-radius: 12px; background: var(--paper-card); overflow: hidden; }
+.ms-report-count { display: grid; align-content: start; gap: .25rem; padding: .85rem 1rem; border-inline-start: 1px solid var(--paper-border); }
+.ms-report-count:first-child { border-inline-start: 0; }
+.ms-report-count dt { color: var(--paper-muted); font-size: .76rem; }
+.ms-report-count dd { color: var(--paper-accent); font: 600 1.7rem/1.15 var(--font-editorial); font-variant-numeric: tabular-nums; }
+.ms-report-tabs { display: flex; flex-wrap: wrap; gap: .15rem .55rem; margin-top: 1.15rem; padding-inline: var(--sheet-padding); border-bottom: 1px solid var(--paper-border); scroll-margin-top: calc(var(--header-height) + .75rem); }
+.ms-report-tab { color: var(--paper-muted); border: 0; border-bottom: 3px solid transparent; background: transparent; font: 700 .86rem var(--font-sans); padding: .72rem .55rem; cursor: pointer; }
+.ms-report-tab:hover, .ms-report-tab[aria-selected="true"] { color: var(--paper-accent); border-bottom-color: var(--paper-accent); }
+.ms-report-tabpanel { padding: var(--sheet-padding); min-width: 0; }
+.ms-report-tabpanel[hidden] { display: none; }
+.ms-result-stack { display: grid; gap: 1.65rem; }
+.ms-sheet-section h3 { font: 700 1.3rem/1.28 var(--font-display); margin-bottom: .45rem; }
+.ms-sheet-section h4 { font: 700 .95rem/1.35 var(--font-display); }
+.ms-report-notice { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .8rem; padding: .65rem .85rem; color: #493815; background: #fff6dc; border: 1px solid #ecdaa7; border-radius: 10px; }
+.ms-assessment { max-width: 86ch; }
+.ms-finding-grid, .ms-source-grid, .ms-checklist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; margin-top: .7rem; }
+.ms-finding-card, .ms-source-card, .ms-reading-card { min-width: 0; padding: clamp(.8rem, 1.8vw, 1.18rem); border: 1px solid var(--paper-border); border-radius: 12px; background: var(--paper-card); }
+.ms-finding-card > *, .ms-source-card > *, .ms-reading-card > * { margin-bottom: .55rem; }
+.ms-finding-card > :last-child, .ms-source-card > :last-child, .ms-reading-card > :last-child { margin-bottom: 0; }
+.ms-finding-text { font-weight: 650; }
+.ms-next-step { padding: .6rem .75rem; border-radius: 8px; background: var(--paper-tint); }
+.ms-next-step strong { color: var(--paper-accent); font-size: .78rem; }
+.ms-next-step p { margin-top: .15rem; }
+.ms-sheet-link, .ms-page-chip, .ms-page-number { font: inherit; color: var(--paper-accent); cursor: pointer; border: 0; background: none; }
+.ms-sheet-link { text-align: left; font-weight: 700; text-decoration: underline; text-underline-offset: .19em; }
+.ms-page-chip { padding: .22rem .55rem; border: 1px solid var(--paper-border); border-radius: 6px; background: var(--paper-tint); font-size: .79rem; font-weight: 700; }
+.ms-source-chips { display: flex; flex-wrap: wrap; gap: .55rem; font-size: .79rem; }
+.ms-report-sheet a:not(.ms-report-download) { color: var(--paper-accent); font-weight: 650; text-underline-offset: .17em; }
+.ms-sheet-details { padding: .62rem .75rem; border: 1px solid var(--paper-border); border-radius: 8px; background: var(--paper-card); }
+.ms-sheet-details summary { color: var(--paper-accent); cursor: pointer; font-weight: 650; font-size: .83rem; }
+.ms-sheet-details[open] > :not(summary) { margin-top: .5rem; }
+.ms-sheet-section > .ms-sheet-details { margin-top: .8rem; }
+.ms-report-quote { border-left: .17rem solid #77a88e; padding-left: .7rem; color: var(--paper-muted); margin-block: .4rem; }
+.ms-page-numbers { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.4rem, 1fr)); gap: .38rem; margin: .85rem 0 1rem; }
+.ms-page-number { min-height: 2.4rem; border-radius: 7px; border: 1px solid var(--paper-border); background: var(--paper-card); font-variant-numeric: tabular-nums; }
+.ms-page-number.has-observations { background: var(--paper-tint); }
+.ms-page-number[aria-pressed="true"] { color: white; background: var(--paper-accent); border-color: var(--paper-accent); }
+.ms-map-root { position: relative; z-index: 1; display: grid; gap: .2rem; width: min(100%, 31rem); margin: 1rem auto 1.6rem; padding: .8rem 1rem; text-align: center; border: 1px solid #a8c6b6; border-radius: 10px; background: var(--paper-tint); }
+.ms-map-root::after { position: absolute; content: ""; width: 1px; height: 1.6rem; background: #a8c6b6; bottom: -1.6rem; left: 50%; }
+.ms-map-branches { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; padding-top: 1rem; }
+.ms-map-branches::before { position: absolute; content: ""; top: 0; left: 16.66%; right: 16.66%; border-top: 1px solid #a8c6b6; }
+.ms-map-branch { position: relative; display: grid; align-content: start; gap: .42rem; padding: .8rem; border: 1px solid var(--paper-border); border-radius: 10px; background: var(--paper-card); }
+.ms-map-branch::before { position: absolute; content: ""; width: 1px; height: 1rem; background: #a8c6b6; top: -1rem; left: 50%; }
+.ms-map-node { display: grid; justify-items: start; gap: .35rem; min-width: 0; padding: .55rem .6rem; border-radius: 6px; background: var(--paper-tint); font-size: .85rem; }
+.ms-map-empty, .ms-map-branches + p { color: var(--paper-muted); margin-top: .55rem; }
+.ms-bar-row { display: grid; grid-template-columns: 4rem minmax(0, 1fr) 3.5rem; gap: .5rem; align-items: center; margin-top: .35rem; }
+.ms-bar-row progress { width: 100%; accent-color: var(--paper-accent); }
 .ms-pending .ms-upload-icon { animation: ms-pulse 1.4s ease-in-out infinite alternate; }
 @keyframes ms-pulse { to { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .ms-pending .ms-upload-icon { animation: none; } }
 @media (max-width: 850px) {
-    .ms-start, .ms-report-grid { grid-template-columns: minmax(0, 1fr); }
+    .ms-start { grid-template-columns: minmax(0, 1fr); }
     .ms-intro { padding-top: 1rem; }
+}
+@media (max-width: 640px) {
+    .ms-report-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ms-report-count:nth-child(odd) { border-inline-start: 0; }
+    .ms-report-count:nth-child(n+3) { border-top: 1px solid var(--paper-border); }
+    .ms-finding-grid, .ms-source-grid, .ms-checklist, .ms-map-branches { grid-template-columns: minmax(0, 1fr); }
+    .ms-map-root { width: 100%; margin-bottom: .45rem; text-align: left; }
+    .ms-map-root::after { display: none; }
+    .ms-map-branches { border-left: 1px solid #a8c6b6; margin-left: .65rem; padding: .35rem 0 .35rem .8rem; }
+    .ms-map-branches::before { display: none; }
+    .ms-map-branch::before { top: 1rem; height: 1px; width: .8rem; left: -.85rem; }
 }

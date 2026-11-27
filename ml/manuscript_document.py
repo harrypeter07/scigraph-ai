@@ -10,8 +10,8 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PdfReadError
 
 MAX_UPLOAD = 12 * 1024 * 1024
-MAX_UNITS = 80
-MAX_TEXT = 500_000
+MAX_UNITS = 100
+MAX_TEXT = 1_000_000
 WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 DOI = re.compile(r'10\.\d{4,9}/[^\s<>"\[\]{}]+', re.I)
 REFERENCE_HEADING = re.compile(r"^(?:(?:\d+\.?\s+)|(?:[ivxlc]+\.\s+))?(?:references|bibliography|works cited)\s*:?$", re.I)
@@ -49,22 +49,28 @@ def clean_text(text):
     return re.sub(r"[ \t]+", " ", text.replace("\x00", "").replace("\u00ad", "")).strip()
 
 
-def read_pdf(data):
+def read_pdf(data, progress=None):
     reader = PdfReader(BytesIO(data))
     if reader.is_encrypted:
         raise ValueError("Upload an unencrypted PDF.")
-    if len(reader.pages) > MAX_UNITS:
+    page_count = len(reader.pages)
+    if page_count > MAX_UNITS:
         raise ValueError(f"Upload a PDF with {MAX_UNITS} pages or fewer.")
     units = []
     total = 0
+    if progress:
+        progress("extract", 0, page_count)
     for number, page in enumerate(reader.pages, 1):
-        if len(page.get_contents().get_data() if page.get_contents() else b"") > 16 * 1024 * 1024:
+        contents = page.get_contents()
+        if contents is not None and len(contents.get_data()) > 16 * 1024 * 1024:
             raise ValueError("A page exceeds the PDF extraction limit.")
         text = clean_text(page.extract_text() or "")
         total += len(text)
         if total > MAX_TEXT:
             raise ValueError("The manuscript exceeds the text extraction limit.")
         units.append({"number": number, "label": f"Page {number}", "text": text})
+        if progress and (number % 5 == 0 or number == page_count):
+            progress("extract", number, page_count)
     return units, reader
 
 
@@ -108,11 +114,11 @@ def read_docx(data):
     ]
 
 
-def extract_document(data, filename):
+def extract_document(data, filename, progress=None):
     suffix = PurePath(filename).suffix.lower()
     try:
         if suffix == ".pdf" and data[:1024].find(b"%PDF-") >= 0:
-            units, reader = read_pdf(data)
+            units, reader = read_pdf(data, progress)
         elif suffix == ".docx" and data.startswith(b"PK\x03\x04"):
             units, reader = read_docx(data), None
         else:
@@ -122,7 +128,7 @@ def extract_document(data, filename):
     if not units:
         raise ValueError("The document contains no reviewable pages or sections.")
     if len(units) > MAX_UNITS or sum(len(unit["text"]) for unit in units) > MAX_TEXT:
-        raise ValueError("Upload at most 80 pages or sections and 500,000 characters of extracted text.")
+        raise ValueError(f"Upload at most {MAX_UNITS} pages or sections and {MAX_TEXT:,} extracted characters.")
     return units, reader
 
 

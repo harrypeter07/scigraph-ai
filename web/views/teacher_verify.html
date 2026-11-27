@@ -31,7 +31,7 @@
                     <p class="section-desc">Dropdown, preset, or any OpenAlex ID / DOI. Nothing runs until you click Run prediction.</p>
 
                     <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-top: 0.75rem;">
-                        <select id="teacherPaperSelect" class="search-input" style="flex: 1; min-width: 280px;" onchange="onTeacherPaperSelected(this.value)">
+                        <select id="teacherPaperSelect" class="search-input" aria-label="Held-out paper" style="flex: 1; min-width: 280px;" onchange="onTeacherPaperSelected(this.value)">
                             <option value="">Loading held-out test papers...</option>
                         </select>
                         <button class="btn-secondary" id="teacherRandomBtn" onclick="teacherPickRandomPaper()">Random paper</button>
@@ -42,7 +42,7 @@
                         <button type="button" class="tier-btn low" onclick="teacherPickPreset(2)">Example C</button>
                     </div>
                     <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-top: 0.75rem;">
-                        <input type="text" id="teacherPaperIdInput" class="search-input" style="flex: 1; min-width: 260px;" placeholder="Or paste OpenAlex ID / DOI (e.g. W2752782242)">
+                        <input type="text" id="teacherPaperIdInput" class="search-input" aria-label="OpenAlex work ID or DOI" style="flex: 1; min-width: 260px;" placeholder="Or paste OpenAlex ID / DOI (e.g. W2752782242)">
                         <button class="btn-secondary" onclick="teacherLoadPaperById()">Load ID</button>
                     </div>
 
@@ -69,8 +69,8 @@
                             <h3 class="section-title">2. Run live prediction</h3>
                             <p class="section-desc">Cutoff-only features, then predicted vs actual window citations.</p>
                         </div>
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <div class="engine-segmented-control" role="tablist">
+                        <div class="workspace-action-row">
+                            <div class="engine-segmented-control" role="group" aria-label="Verification explanation mode">
                                 <button type="button" class="seg-btn active" id="teacherModeBtnM" onclick="setPredictionMode('M')">
                                     <span>Mode M</span>
                                 </button>

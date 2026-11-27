@@ -20,12 +20,13 @@
     <link rel="stylesheet" href="/css/dashboard_widgets.css?v=20261020-measurements6">
     <link rel="stylesheet" href="/css/topic.css?v=20261020-measurements6">
     <link rel="stylesheet" href="/css/evidence.css?v=20261020-measurements6">
-    <link rel="stylesheet" href="/css/manuscript.css?v=1">
+    <link rel="stylesheet" href="/css/manuscript.css?v=3">
+    <link rel="stylesheet" href="/css/workspace-responsive.css?v=2">
 </head>
 <body>
 
     <!-- SIDEBAR NAVIGATION (DESKTOP) -->
-    <aside class="app-sidebar">
+    <aside class="app-sidebar" id="workspaceSidebar">
         <div>
             <div class="sidebar-header">
                 <div class="brand-title">
@@ -44,6 +45,7 @@
                         <div class="brand-tagline">Research workspace</div>
                     </div>
                 </div>
+                <button type="button" id="mobileNavClose" class="mobile-menu-btn sidebar-close" aria-label="Close navigation menu" onclick="closeMobileMenu(true)">×</button>
             </div>
 
             <nav class="sidebar-nav" aria-label="Workspace">
@@ -54,6 +56,7 @@
                 <button type="button" class="nav-link" onclick="switchTab('viewTopicFeasibility')" id="tabLinkTopicFeasibility">Topic Feasibility</button>
                 <div class="nav-category">Model validation</div>
                 <button type="button" class="nav-link" onclick="switchTab('viewTeacherVerify')" id="tabLinkTeacherVerify">Held-Out Verification</button>
+                <button type="button" class="nav-link" onclick="switchTab('viewVerifyLab')" id="tabLinkVerify">Verification Lab</button>
                 <button type="button" class="nav-link" onclick="switchTab('viewAudit')" id="tabLinkAudit">Temporal &amp; Leakage Audit</button>
                 <button type="button" class="nav-link" onclick="switchTab('viewBenchmarks')" id="tabLinkBenchmarks">Accuracy &amp; Evidence</button>
             </nav>
@@ -68,14 +71,14 @@
         </div>
     </aside>
     <!-- MOBILE NAV OVERLAY -->
-    <div class="mobile-nav-overlay" id="mobileNavOverlay" onclick="closeMobileMenu()"></div>
+    <div class="mobile-nav-overlay" id="mobileNavOverlay" onclick="closeMobileMenu(true)" aria-hidden="true"></div>
 
     <!-- MAIN APP SHELL -->
     <main class="app-main">
         <!-- TOPBAR -->
         <header class="app-topbar">
-            <div style="display: flex; align-items: center; gap: 0.75rem;">
-                <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" onclick="toggleMobileMenu()" aria-label="Toggle navigation menu">
+            <div class="workspace-heading">
+                <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" onclick="toggleMobileMenu()" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="workspaceSidebar">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
                 </button>
                 <div class="topbar-breadcrumbs">
@@ -100,14 +103,15 @@
 
     <!-- Modular Application Client Scripts -->
     <script src="/js/utils.js?v=20261020-measurements6"></script>
-    <script src="/js/nav.js?v=manuscript1"></script>
-    <script src="/js/graph.js?v=20261020-measurements6"></script>
-    <script src="/js/predictor.js?v=20261020-measurements6"></script>
-    <script src="/js/teacher.js?v=20261020-measurements6"></script>
+    <script src="/js/nav.js?v=workspace1"></script>
+    <script src="/js/graph.js?v=workspace1"></script>
+    <script src="/js/predictor.js?v=title-search1"></script>
+    <script src="/js/teacher.js?v=workspace1"></script>
     <script src="/js/topic.js?v=landscape1"></script>
-    <script src="/js/audit_compare.js?v=20261020-measurements6"></script>
-    <script src="/js/evidence.js?v=20261020-measurements6"></script>
-    <script src="/js/manuscript.js?v=1"></script>
-    <script src="/js/app.js?v=manuscript1"></script>
+    <script src="/js/audit_compare.js?v=workspace1"></script>
+    <script src="/js/evidence.js?v=workspace1"></script>
+    <script src="/js/manuscript-report.js?v=1"></script>
+    <script src="/js/manuscript.js?v=3"></script>
+    <script src="/js/app.js?v=workspace1"></script>
 </body>
 </html>

@@ -17,6 +17,10 @@
     <label class="search-label" for="paperInput">Which paper would you like to explore?</label>
     <div class="search-bar-wrap"><input type="text" id="paperInput" class="search-input" placeholder="Paste a DOI, OpenAlex ID, or paper title" autocomplete="off" aria-describedby="paperSearchHelp"><button type="button" class="btn-primary" id="btnRunPrediction" onclick="runPrediction()">Analyze paper <span aria-hidden="true">↗</span></button></div>
     <p class="search-helper" id="paperSearchHelp">Uses observations through <strong>publication year + 2</strong>. Incomplete history and uncertain forecasts are flagged.</p>
+    <div id="paperSearchMatches" class="verified-example-picker" hidden>
+        <label for="paperSearchMatchSelect">Choose an OpenAlex title match</label>
+        <select id="paperSearchMatchSelect" onchange="onPresetSelect(this.value)"></select>
+    </div>
     <div class="verified-example-picker">
         <label for="presetPaperSelect">Verified demonstration papers · selected correct predictions</label>
         <select id="presetPaperSelect" aria-describedby="verifiedExampleNote" onchange="onPresetSelect(this.value)" disabled><option value="">Loading verified examples…</option></select>
@@ -48,7 +52,7 @@
                 </div>
 
                 <!-- Async Loader Area -->
-                <div id="predictionLoadingArea" class="editorial-panel span-12" style="display: none; padding: 1.8rem; text-align: center;">
+                <div id="predictionLoadingArea" role="status" aria-live="polite" class="editorial-panel span-12" style="display: none; padding: 1.8rem; text-align: center;">
                     <div class="sg-spinner" style="margin: 0 auto 0.8rem; width: 32px; height: 32px; border: 3px solid rgba(139,92,246,0.2); border-top-color: var(--accent-purple); border-radius: 50%; animation: spin 0.8s linear infinite;"></div>
                     <div style="font-weight: 700; font-size: 0.9rem; color: var(--text-ink);" id="predictionLoadingTitle">Collecting citation history and preparing your forecast…</div>
                     <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 0.25rem;" id="predictionLoadingSubtitle">Checking the observation window, available features, and evidence limitations.</div>
@@ -267,9 +271,9 @@
                                 <div class="graph-workspace" style="height: 310px; background: #080B11; border: 1px solid var(--border-subtle); border-radius: 8px; position: relative;">
                                     <div id="cy" style="width: 100%; height: 100%;"></div>
                                     <div class="graph-toolbar">
-                                        <button class="graph-tool-btn" onclick="zoomGraph(1.2)" title="Zoom In">+</button>
-                                        <button class="graph-tool-btn" onclick="zoomGraph(0.8)" title="Zoom Out">−</button>
-                                        <button class="graph-tool-btn" onclick="fitGraph()" title="Fit View">⛶</button>
+                                        <button class="graph-tool-btn" type="button" onclick="zoomGraph(1.2)" aria-label="Zoom in on graph" title="Zoom in">+</button>
+                                        <button class="graph-tool-btn" type="button" onclick="zoomGraph(0.8)" aria-label="Zoom out of graph" title="Zoom out">−</button>
+                                        <button class="graph-tool-btn" type="button" onclick="fitGraph()" aria-label="Fit graph to view" title="Fit graph">⛶</button>
                                     </div>
                                 </div>
                             </div>
@@ -294,7 +298,7 @@
                                     <div id="inspMetricsGrid" class="metrics-grid-four"></div>
 
                                     <div id="inspInsightBox" class="node-insight-box" style="background: #141A27; border: 1px solid var(--border-subtle); border-left: 3px solid var(--accent-purple); margin-top: 0.4rem;">
-                                        <div id="inspInsightText" style="line-height: 1.45; color: var(--text-secondary); font-size: 0.76rem;">Click any entity in the network to inspect its message-passing attribution and exact decision influence.</div>
+                                        <div id="inspInsightText" style="line-height: 1.45; color: var(--text-secondary); font-size: 0.76rem;">Select a connected record to inspect its role and available evidence.</div>
                                     </div>
                                 </div>
                             </div>
@@ -302,9 +306,9 @@
 
                         <!-- Connected Neighbors Influence Breakdown Table -->
                         <div style="padding: 0.75rem 1.25rem 1rem; border-top: 1px solid var(--border-subtle); background: var(--bg-surface-subtle);">
-                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+                            <div class="workspace-action-row" style="margin-bottom: 0.35rem;">
                                 <span style="font-size: 0.72rem; font-weight: 700; color: #FFFFFF; text-transform: uppercase; letter-spacing: 0.04em;">Connected Metadata &amp; Measurement Availability</span>
-                                <span style="font-size: 0.68rem; color: var(--text-tertiary); font-family: var(--font-mono);">Click row to focus node</span>
+                                <span style="font-size: 0.72rem; color: var(--text-secondary);">Select a record to focus its node</span>
                             </div>
                             <div style="max-height: 160px; overflow-y: auto;">
                                 <table class="connected-impact-table" id="connectedImpactTable">

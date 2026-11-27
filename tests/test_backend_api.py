@@ -11,6 +11,7 @@ Verifies:
 
 import sys
 from pathlib import Path
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
@@ -18,6 +19,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from api.main import app
+from api.config import settings
 from ml.inference_service import inference_service
 
 
@@ -35,7 +37,10 @@ def test_health_check(client):
     data = response.json()
     assert data["status"] == "healthy"
     assert data["model_loaded"] is True
-    assert data["corpus_works_indexed"] == 16500
+    reference = (inference_service.forecast_bundle or {}).get("evaluation_reference")
+    expected_count = len(reference) if reference else len(
+        pd.read_parquet(settings.DATA_DIR / "works.parquet", columns=["work_id"]))
+    assert data["corpus_works_indexed"] == expected_count
 
 
 def test_dataset_stats(client):
@@ -56,9 +61,17 @@ def test_model_card_endpoint(client):
     response = client.get("/api/v1/papers/model-card")
     assert response.status_code == 200
     card = response.json()
-    assert "benchmark_metrics" in card or "benchmark_summary" in card
-    metrics = card.get("benchmark_metrics") or card.get("benchmark_summary", {})
-    assert "PyG HeteroGraphSAGE (2-Hop)" in metrics or "M5_HeteroGraphSAGE" in metrics
+    if inference_service.forecast_bundle:
+        assert card["model_name"] == inference_service.forecast_bundle["model_name"]
+        strict = card["strict_temporal_evaluation"]
+        assert strict["n"] == sum(sum(row) for row in strict["confusion_matrix"])
+        assert 0 <= strict["macro_f1"] <= 1
+        assert 0 <= strict["accuracy"] <= 1
+        graph_matrix = card["evaluation"]["strict_temporal_gnn"]["confusion_matrix"]
+        assert sum(sum(row) for row in graph_matrix) == strict["n"]
+    else:
+        metrics = card.get("benchmark_metrics") or card.get("benchmark_summary", {})
+        assert "PyG HeteroGraphSAGE (2-Hop)" in metrics or "M5_HeteroGraphSAGE" in metrics
 
 
 def test_corpus_sample_endpoint(client):
@@ -66,7 +79,9 @@ def test_corpus_sample_endpoint(client):
     response = client.get("/api/v1/papers/corpus-sample?limit=5")
     assert response.status_code == 200
     data = response.json()
-    assert data["total"] == 16500
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert data["total"] == health.json()["corpus_works_indexed"]
     assert len(data["sample"]) == 5
     for item in data["sample"]:
         assert "paper_id" in item

@@ -3,21 +3,21 @@
                 <div class="page-header bento-tile span-12">
                     <h1 class="page-title">Temporal Integrity & Leakage Controls</h1>
                     <p class="page-description">
-                        Strict temporal partitions and negative control experiments proving zero data leakage from future citations.
+                        Inspect the publication-year splits and check how the forecast responds to a controlled change in future citations.
                     </p>
                 </div>
 
                 <!-- Dataset Splits Timeline -->
                 <div class="editorial-panel span-12">
                     <h3 class="section-title">Temporal Dataset Partitioning</h3>
-                    <p class="section-desc">Training, validation, and held-out test partitions are separated strictly by publication year.</p>
+                    <p class="section-desc">Counts from the original processed split files. See Accuracy &amp; Evidence for the expanded forecast evaluation.</p>
 
                     <div class="timeline-bar">
-                        <div class="timeline-segment train">Train (2012–2016): 7,500 Papers</div>
-                        <div class="timeline-segment val">Val: 1,500</div>
-                        <div class="timeline-segment test">Held-Out Test (2018–2020): 4,500 Papers</div>
+                        <div class="timeline-segment train" id="auditTrainCount">Training count loading…</div>
+                        <div class="timeline-segment val" id="auditValCount">Validation count loading…</div>
+                        <div class="timeline-segment test" id="auditTestCount">Test count loading…</div>
                     </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 0.74rem; color: var(--text-secondary); font-family: var(--font-mono);">
+                    <div class="workspace-action-row timeline-labels">
                         <span>2012 (Earliest Training)</span>
                         <span>2017 (Validation Gate)</span>
                         <span>2020 (Held-Out Test End)</span>
@@ -27,7 +27,7 @@
                 <!-- Negative Controls Table -->
                 <div class="editorial-panel span-8">
                     <h3 class="section-title">Empirical Negative Control Battery</h3>
-                    <p class="section-desc">Four distinct controls designed to fail loudly if any leakage or spurious correlation exists.</p>
+                    <p class="section-desc" id="auditEvidenceSource">Loading archived evidence and current check availability…</p>
 
                     <div class="data-table-wrap">
                         <table class="editorial-table">
@@ -43,26 +43,26 @@
                                 <tr>
                                     <td><strong>Future Citation Poisoning</strong></td>
                                     <td>Inject artificial future citations after t_cutoff and measure prediction shift</td>
-                                    <td>&Delta; = 0.0000 (Strict Invariance) (Zero prediction change)</td>
-                                    <td><span style="color: var(--success-green); font-weight: 600;">PASS (Invariance Confirmed)</span></td>
+                                    <td id="auditPoisonMeasure">—</td>
+                                    <td id="auditPoisonVerdict">—</td>
                                 </tr>
                                 <tr>
                                     <td><strong>Label Shuffle Control</strong></td>
                                     <td>Permute impact classes across training set to break genuine scientometric associations</td>
-                                    <td>Accuracy drops to 33.4% (Random guess: 33.3%)</td>
-                                    <td><span style="color: var(--success-green); font-weight: 600;">PASS (Zero Spurious Memory)</span></td>
+                                    <td id="auditShuffleMeasure">—</td>
+                                    <td id="auditShuffleVerdict">—</td>
                                 </tr>
                                 <tr>
-                                    <td><strong>Positive Control (Upper Bound)</strong></td>
-                                    <td>Intentionally leak actual future citations into features as negative control baseline</td>
-                                    <td>Accuracy reaches 99.8% (Confirms sensitivity)</td>
-                                    <td><span style="color: var(--success-green); font-weight: 600;">PASS (Sensitivity Verified)</span></td>
+                                    <td><strong>Positive Control</strong></td>
+                                    <td>Add citations within the observation window and measure the forecast response</td>
+                                    <td id="auditPositiveMeasure">Run the live check</td>
+                                    <td id="auditPositiveVerdict">Pending</td>
                                 </tr>
                                 <tr>
                                     <td><strong>Snapshot Consistency</strong></td>
-                                    <td>Re-evaluate frozen test parquet files against upstream OpenAlex live API responses</td>
-                                    <td>100% SHA-256 manifest match</td>
-                                    <td><span style="color: var(--success-green); font-weight: 600;">PASS (Data Immutability)</span></td>
+                                    <td>Inspect the checksum for the local snapshot manifest</td>
+                                    <td id="auditManifestMeasure">—</td>
+                                    <td id="auditManifestVerdict">—</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -71,18 +71,20 @@
 
                 <!-- Destructive Poison Testing (Advanced) -->
                 <div class="editorial-panel inset span-4">
-                    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem;">
+                    <div class="workspace-action-row">
                         <div>
                             <h3 class="section-title" style="color: var(--text-ink);">Live Future-Poison Invariance Test</h3>
                             <p class="section-desc" style="max-width: 720px; margin-bottom: 0.75rem;">
-                                Injects $+5,000$ synthetic future citations occurring strictly after t_cutoff. 
-                                If the cutoff firewall functions properly, the model's feature vector and prediction must remain 100% unchanged.
+                                Add simulated future citations and compare the forecast with its original values. The same run checks sensitivity to historical citations.
                             </p>
                         </div>
-                        <button class="btn-destructive" onclick="runPoisonTest()">Execute Poison Test</button>
                     </div>
-
-                    <div id="poisonResultCard" style="display: none; margin-top: 1rem; background-color: #FFFFFF; border: 1px solid var(--border-subtle); border-radius: 6px; padding: 1rem;">
+                    <form class="workspace-form" onsubmit="event.preventDefault(); runPoisonTest();">
+                        <label class="workspace-label" for="auditPaperInput">OpenAlex work ID</label>
+                        <input class="search-input" id="auditPaperInput" placeholder="Use the current forecast or enter an ID">
+                        <button class="btn-destructive" id="poisonRun" type="submit">Execute Poison Test</button>
+                    </form>
+                    <div id="poisonResultCard" class="workspace-result-inset" style="display: none;" role="status">
                         <!-- Populated dynamically -->
                     </div>
                 </div>

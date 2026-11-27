@@ -93,7 +93,7 @@ class ManuscriptGraph:
         citations = totals.reindex(self.work_ids, fill_value=0).to_numpy()
         return neighbor_features(self.features, self.years, year, citations)
 
-    def analyze(self, title, dois, year):
+    def analyze(self, title, dois, year, *, relevance_check=None):
         key = title_key(title)
         vector = self.bundle["vectorizer"].transform([title])
         root = self.bundle["projector"].transform(vector).astype(np.float32)
@@ -102,12 +102,17 @@ class ManuscriptGraph:
         similarities[~eligible] = 0
         refs = list(dict.fromkeys(self.by_doi[doi] for doi in dois if doi in self.by_doi and eligible[self.by_doi[doi]]))
         neighbors = topic_neighbors(similarities, self.topics)
+        grounded_neighbors = neighbors
+        if relevance_check is not None:
+            grounded_neighbors = [index for index in neighbors
+                                  if relevance_check(title, self.rows[index]["title"])]
         top = [int(i) for i in np.argsort(-similarities, kind="stable")[:8] if similarities[i] >= 0.12]
         report = self.bundle["evaluation"]
         forecast = {"status": "insufficient_evidence", "evaluation": report}
-        if vector.nnz >= 3 and (refs or neighbors):
+        graph_ran = bool(vector.nnz >= 3 and (refs or grounded_neighbors))
+        if graph_ran:
             features = self._features_at(year)
-            inputs = root, relation_mean(features, refs), relation_mean(features, neighbors)
+            inputs = root, relation_mean(features, refs), relation_mean(features, grounded_neighbors)
             variants = {}
             for name, variant in self.bundle["variants"].items():
                 graph = name == "heterogeneous_graph"
@@ -118,12 +123,23 @@ class ManuscriptGraph:
             forecast.update(
                 status="experimental", tier=max(primary, key=primary.get), probabilities=primary,
                 model="Heterogeneous GraphSAGE" if report["selected"] == "heterogeneous_graph" else "Title-only neural baseline",
-                year=year, graph_probabilities=variants["heterogeneous_graph"],
+                year=year,
             )
+            forecast["graph_probabilities"] = variants["heterogeneous_graph"]
+        graph_nodes = {}
+        for relationship, indices in (("reference", refs), ("topic", grounded_neighbors)):
+            for index in indices:
+                node = graph_nodes.setdefault(index, {
+                    **self.rows[index], "relationship": relationship, "relationships": [],
+                    "used_for_inference": graph_ran,
+                })
+                node["relationships"].append(relationship)
         evidence = {
-            "topic": self.topic_names.get(self.topics[neighbors[0]]) if neighbors else None,
-            "topic_neighbors": [self.rows[i]["work_id"] for i in neighbors],
+            "topic": self.topic_names.get(self.topics[grounded_neighbors[0]]) if grounded_neighbors else None,
+            "topic_neighbors": [self.rows[i]["work_id"] for i in grounded_neighbors],
             "reference_neighbors": [self.rows[i]["work_id"] for i in refs],
+            "inference_ran": graph_ran,
+            "neighbors": list(graph_nodes.values()),
         }
         related = [self.rows[i] | {"kind": "Related work", "source": "SciGraph snapshot"} for i in top]
         references = [self.rows[i] | {"kind": "Bibliography DOI"} for i in refs]

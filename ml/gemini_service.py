@@ -14,6 +14,7 @@ import re
 import json
 import logging
 import threading
+import time
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
 import httpx
@@ -35,7 +36,9 @@ class GeminiService:
         self._lock = threading.Lock()
         self._keys: List[str] = []
         self._current_key_idx = 0
-        self._model_name = "gemini-3.5-flash"
+        self._model_name = "gemini-3.1-flash-lite"
+        self._retry_after = {}
+        self._request_slots = threading.BoundedSemaphore(4)
         self._load_keys()
 
     def _load_keys(self):
@@ -92,17 +95,40 @@ class GeminiService:
         if not re.fullmatch(r"[a-zA-Z0-9_.-]+", model):
             raise RuntimeError("Gemini model configuration is invalid.")
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        with httpx.Client(timeout=httpx.Timeout(55, connect=5)) as client:
-            for _ in range(min(3, len(self._keys))):
+        if model.startswith("gemini-3"):
+            config["thinkingConfig"] = {"thinkingLevel": "LOW"}
+        with self._lock:
+            start = self._current_key_idx
+            indices = [(start + offset) % len(self._keys) for offset in range(len(self._keys))]
+        with self._request_slots, httpx.Client(timeout=httpx.Timeout(55, connect=5)) as client:
+            retry_temporary_error = True
+            for index in indices:
+                with self._lock:
+                    if self._retry_after.get(index, 0) > time.monotonic():
+                        continue
                 try:
-                    response = client.post(
-                        url, headers={"x-goog-api-key": self.get_active_key()},
-                        json={"contents": [{"parts": parts}], "generationConfig": config},
-                    )
+                    headers = {"x-goog-api-key": self._keys[index]}
+                    payload = {"contents": [{"parts": parts}], "generationConfig": config}
+                    response = client.post(url, headers=headers, json=payload)
+                    if retry_temporary_error and response.status_code in {502, 503, 504}:
+                        retry_temporary_error = False
+                        time.sleep(0.7)
+                        response = client.post(url, headers=headers, json=payload)
                 except httpx.RequestError as exc:
                     raise RuntimeError("Gemini could not be reached.") from exc
-                if response.status_code in {401, 403, 429}:
-                    self.rotate_key()
+                invalid_key = False
+                if response.status_code == 400:
+                    try:
+                        details = response.json().get("error", {}).get("details", [])
+                        invalid_key = any(detail.get("reason") in {"API_KEY_INVALID", "API_KEY_EXPIRED"}
+                                          for detail in details if isinstance(detail, dict))
+                    except (ValueError, AttributeError):
+                        pass
+                if invalid_key or response.status_code in {401, 403, 429}:
+                    with self._lock:
+                        self._retry_after[index] = time.monotonic() + (60 if response.status_code == 429 else 300)
+                        if self._current_key_idx == index:
+                            self._current_key_idx = (index + 1) % len(self._keys)
                     continue
                 if response.status_code != 200:
                     raise RuntimeError(f"Gemini returned HTTP {response.status_code}.")
@@ -354,13 +380,13 @@ We retrieved the following search matched metadata from OpenAlex and venue ranki
 - Open Access: {pillars.get('oa_dissemination', {}).get('summary')}
 
 Top Publishing Venues in this Area:
-{venues_summary if venues_summary else "General multidisciplinary outlets"}
+{venues_summary if venues_summary else "No venue records available"}
 
 Key Historical Seminal Papers:
-{seminal_summary if seminal_summary else "Standard baseline corpus"}
+{seminal_summary if seminal_summary else "No historical paper records available"}
 
 Recent Breakthrough Papers (2022-2026):
-{recent_summary if recent_summary else "Active recent preprint activity"}
+{recent_summary if recent_summary else "No recent paper records available"}
 
 These are live indexing and citation signals. They do not measure manuscript quality, novelty, peer-review acceptance, or the probability of publication. The recent-paper records are search matches, not a complete systematic review.
 
@@ -414,24 +440,7 @@ Respond ONLY with valid, raw JSON matching this exact structure:
                 except Exception:
                     pass
 
-        return {
-            "mode": "G",
-            "executive_summary": cleaned[:400],
-            "novel_research_gaps": [
-                f"Empirical evaluation of '{q}' under distribution shifts.",
-                f"Algorithmic efficiency and low-resource constraints in {t_info.get('subfield')}.",
-                f"Theoretical generalization guarantees for '{q}' architectures."
-            ],
-            "recommended_methodology": [
-                "Benchmark on standard public datasets with 5-fold cross-validation.",
-                "Include comprehensive ablation studies on all hyperparameter components."
-            ],
-            "common_pitfalls": [
-                "Failing to compare against contemporary strong baselines from the last 2 years.",
-                "Reporting metrics without confidence intervals or error margins."
-            ],
-            "suggested_venues": [v.get("venue_name") for v in venues[:3] if v.get("venue_name")]
-        }
+        raise RuntimeError("The LLM returned an invalid topic assessment.")
 
 
 # Global singleton instance

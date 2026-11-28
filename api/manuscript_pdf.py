@@ -106,18 +106,18 @@ def build_report(report):
             unit = finding["unit"]
             page = report["pages"][unit - 1]
             refs = ", ".join(finding["literature_ids"])
-            items = [
+            entry = [
                 Paragraph(f'<link href="#unit-{unit}" color="#21674F">{escape(page["label"])}</link>', tag),
                 paragraph(finding["finding"]),
                 *([paragraph("Next step", tag), paragraph(finding["action"], note)] if finding["action"] else []),
             ]
             if finding["quote"]:
-                items.append(Paragraph(f'<span backColor="#F7EABD">{escape(finding["quote"])}</span>', note))
+                entry.append(Paragraph(f'<span backColor="#F7EABD">{escape(finding["quote"])}</span>', note))
             elif page["status"].endswith("visual review"):
-                items.append(paragraph("Observation from the page image.", note))
+                entry.append(paragraph("Observation from the page image.", note))
             if refs:
-                items.append(paragraph(f"Literature sources {refs}", note))
-            cells.append(items)
+                entry.append(paragraph(f"Literature sources {refs}", note))
+            cells.append(entry)
         if items is findings and len(cells) > 1:
             story.extend([grid(cells[:1], columns=1), Spacer(1, 8), grid(cells[1:])])
         else:

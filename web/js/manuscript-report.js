@@ -52,7 +52,7 @@ function msPassage(finding, withContext = false) {
     return passage;
 }
 
-function renderManuscriptSummary(report, openPage, openFindings) {
+function renderManuscriptSummary(report, openPage, openFindings, openNetwork) {
     const content = msElement('div', null, 'ms-result-stack');
     const summary = msSection('Review summary');
     const highlights = msElement('dl', null, 'ms-summary-highlights');
@@ -82,7 +82,7 @@ function renderManuscriptSummary(report, openPage, openFindings) {
         assessment.append(msElement('p', report.synthesis.overview, 'ms-assessment'));
         summary.append(assessment);
     }
-    content.append(summary, renderCitationOutlook(report));
+    content.append(summary, renderCitationOutlook(report, openNetwork));
     if (report.limitations?.length) {
         const notice = msElement('aside', null, 'ms-report-notice');
         notice.append(msElement('strong', 'Review coverage'));
@@ -291,7 +291,7 @@ function renderManuscriptMap(report, openPage, openSource) {
     return section;
 }
 
-function renderCitationOutlook(report) {
+function renderCitationOutlook(report, openNetwork) {
     const estimate = report.forecast;
     const section = msSection('Citation outlook');
     const card = msElement('div', null, 'ms-citation-card');
@@ -352,6 +352,7 @@ function renderCitationOutlook(report) {
         }
         card.append(details);
     }
+    card.append(msButton('Explore citation graph', openNetwork));
     return section;
 }
 
@@ -394,6 +395,7 @@ function renderManuscript(report, results) {
             entry.panel.hidden = !active;
             if (active && focus) entry.button.focus();
         }
+        if (id === 'research') network.mount();
     }
     const pages = createManuscriptPages(report, () => {
         show('research', true);
@@ -411,9 +413,15 @@ function renderManuscript(report, results) {
         card?.scrollIntoView({block: 'nearest'});
     }
     const sources = renderManuscriptSources(report, openPage);
+    const network = renderManuscriptNetwork(report, openPage, openSource);
+    function openNetwork() {
+        show('research');
+        network.section.querySelector('h3').focus({preventScroll: true});
+        network.section.scrollIntoView({block: 'start'});
+    }
     const research = msElement('div', null, 'ms-result-stack');
     research.append(msElement('p', `${report.bibliography.doi_records_shown} of ${report.bibliography.dois_detected} bibliography DOIs matched · ${report.literature.length} literature records`, 'ms-subtext'),
-        renderManuscriptMap(report, openPage, openSource), sources);
+        network.section, renderManuscriptMap(report, openPage, openSource), sources);
     if (report.research_notes?.length) {
         const notes = msDisclosure('How to interpret the evidence');
         for (const text of report.research_notes) notes.append(msElement('p', text));
@@ -425,7 +433,7 @@ function renderManuscript(report, results) {
         ['overview', 'Summary', renderManuscriptSummary(report, openPage, () => {
             show('evidence', true);
             tabs.scrollIntoView({block: 'start'});
-        })],
+        }, openNetwork)],
         ['evidence', 'Manuscript evidence', renderManuscriptFindings(report, openPage, openSource, pages.section)],
         ['research', 'Related research', research]
     ]) {
@@ -452,6 +460,7 @@ function renderManuscript(report, results) {
         show(entries[(targets[event.key] + entries.length) % entries.length].id, true);
     });
     show('overview');
+    results.querySelector('.ms-network-canvas')?._cy?.destroy();
     results.replaceChildren(actions, sheet);
     results.hidden = false;
     results.scrollIntoView({block: 'start'});

@@ -156,6 +156,21 @@
 .ms-page-number { min-height: 2.4rem; border-radius: 7px; border: 1px solid var(--paper-border); background: var(--paper-card); font-variant-numeric: tabular-nums; }
 .ms-page-number.has-observations { background: var(--paper-tint); }
 .ms-page-number[aria-pressed="true"] { color: white; background: var(--paper-accent); border-color: var(--paper-accent); }
+.ms-network { scroll-margin-top: calc(var(--header-height) + 1rem); }
+.ms-network-controls { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .55rem .8rem; margin-block: .75rem .55rem; }
+.ms-network-picker { display: grid; gap: .24rem; flex: 1 1 12rem; min-width: 0; max-width: 25rem; font-size: .84rem; font-weight: 650; }
+.ms-network-picker select { width: 100%; padding: .45rem .52rem; border-radius: 7px; border: 1px solid var(--paper-border); background: var(--paper-card); color: var(--paper-ink); font: inherit; }
+.ms-network-zoom, .ms-network-legend, .ms-network-links { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; }
+.ms-network-zoom { gap: .3rem; }
+.ms-network-zoom button { min-width: 2.25rem; min-height: 2.25rem; }
+.ms-network-canvas { height: clamp(19rem, 48vw, 26rem); border: 1px solid var(--paper-border); border-radius: 10px; background: radial-gradient(#dae7df 1px, #f8fbf9 1px) 0 0 / 16px 16px; }
+.ms-network-canvas[hidden], .ms-network-zoom[hidden] { display: none; }
+.ms-network-legend { margin-block: .55rem; padding: 0; list-style: none; color: var(--paper-muted); font-size: .82rem; }
+.ms-network-legend li { display: inline-flex; align-items: center; gap: .32rem; }
+.ms-network-legend li::before { content: ""; width: 1.1rem; border-top: 2px var(--relation-line) var(--relation-color); }
+.ms-network-inspector, .ms-network-empty { padding: .67rem .83rem; border: 1px solid var(--paper-border); border-radius: 8px; background: var(--paper-card); }
+.ms-network-inspector h4 { margin-block: .2rem; }
+.ms-network-links, .ms-network-empty { margin-top: .4rem; }
 .ms-map-root { position: relative; z-index: 1; display: grid; gap: .2rem; width: min(100%, 31rem); margin: 1rem auto 1.6rem; padding: .8rem 1rem; text-align: center; border: 1px solid #a8c6b6; border-radius: 10px; background: var(--paper-tint); }
 .ms-map-root::after { position: absolute; content: ""; width: 1px; height: 1.6rem; background: #a8c6b6; bottom: -1.6rem; left: 50%; }
 .ms-map-branches { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; padding-top: 1rem; }

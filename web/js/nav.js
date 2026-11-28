@@ -24,7 +24,8 @@ let currentPredictionMode = 'M';
                 'viewVerifyLab': { link: 'tabLinkVerify', title: 'Verification Lab' },
                 'viewAudit': { link: 'tabLinkAudit', title: 'Temporal & Leakage Audit' },
                 'viewBenchmarks': { link: 'tabLinkBenchmarks', title: 'Accuracy & Evidence' },
-                'viewCompare': { link: 'tabLinkCompare', title: 'Paper Comparison' }
+                'viewCompare': { link: 'tabLinkCompare', title: 'Paper Comparison' },
+                'viewSettings': { link: 'tabLinkSettings', title: 'Settings' }
             };
 
             if (idMap[viewId]) {

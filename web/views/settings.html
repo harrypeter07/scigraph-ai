@@ -1,0 +1,26 @@
+<section id="viewSettings" class="view-pane manuscript">
+    <div class="ms-intro">
+        <h1>Settings</h1>
+        <p>Choose how SciGraph reviews your next manuscript.</p>
+    </div>
+    <section class="ms-panel ms-settings-panel" aria-labelledby="manuscriptSettingsHeading">
+        <h2 id="manuscriptSettingsHeading">Review settings</h2>
+        <div class="ms-settings-controls">
+            <label for="manuscriptMode"><strong>Analysis method</strong></label>
+            <select id="manuscriptMode" class="ms-title-input" aria-describedby="manuscriptModeHelp">
+                <option value="current">Trained model only · Quick review</option>
+                <option value="hybrid" selected>LLM + trained model · Recommended</option>
+                <option value="llm">LLM only · Manuscript critique</option>
+            </select>
+            <small id="manuscriptModeHelp">Combines a page-by-page critique with the trained citation forecast. Manuscript content is sent to an external LLM service for review.</small>
+        </div>
+        <div class="ms-literature-setting">
+            <input id="manuscriptLive" type="checkbox" checked aria-describedby="manuscriptLiveHelp">
+            <div>
+                <label for="manuscriptLive"><strong>Search live literature</strong></label>
+                <small id="manuscriptLiveHelp">Shares the title and bibliography DOIs with OpenAlex and Crossref.</small>
+            </div>
+        </div>
+        <button type="button" class="ms-button" onclick="switchTab('viewManuscript')">Back to manuscript review</button>
+    </section>
+</section>

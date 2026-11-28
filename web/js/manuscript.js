@@ -14,28 +14,37 @@ function initializeManuscript() {
     const button = document.getElementById('manuscriptAnalyze');
     const status = document.getElementById('manuscriptStatus');
     const results = document.getElementById('manuscriptResults');
-    const settings = document.getElementById('manuscriptSettings');
+    const disclosure = document.getElementById('manuscriptDisclosure');
+    const methodPreference = 'scigraph-manuscript-method';
+    const literaturePreference = 'scigraph-manuscript-live';
     let file = null;
     let controller;
-    let lastReportMode;
+    let lastReview;
 
-    function saveMode() {
+    function updateMethodHelp() {
         modeHelp.textContent = manuscriptModes[mode.value];
-        try { localStorage.setItem('scigraph-manuscript-mode', mode.value); } catch {}
+        disclosure.hidden = mode.value === 'current';
     }
-    function openSettings() {
-        settings.open = true;
-        settings.scrollIntoView({block: 'center'});
-        mode.focus({preventScroll: true});
+    function updateReviewStatus() {
+        if (!lastReview) return;
+        const changed = mode.value !== lastReview.mode || live.checked !== lastReview.live;
+        setStatus(changed ? 'Select Analyze manuscript to apply your settings to this file.' : 'Report ready.');
     }
     try {
-        const saved = localStorage.getItem('scigraph-manuscript-mode');
+        const saved = localStorage.getItem(methodPreference);
         if (Object.hasOwn(manuscriptModes, saved)) mode.value = saved;
+        else if (localStorage.getItem('scigraph-manuscript-mode') === 'llm') mode.value = 'llm';
+        live.checked = localStorage.getItem(literaturePreference) !== 'false';
     } catch {}
-    saveMode();
+    updateMethodHelp();
     mode.addEventListener('change', () => {
-        saveMode();
-        if (lastReportMode) setStatus(mode.value === lastReportMode ? 'Report ready.' : 'Select Analyze manuscript to apply this method to your file.');
+        updateMethodHelp();
+        try { localStorage.setItem(methodPreference, mode.value); } catch {}
+        updateReviewStatus();
+    });
+    live.addEventListener('change', () => {
+        try { localStorage.setItem(literaturePreference, String(live.checked)); } catch {}
+        updateReviewStatus();
     });
     cancel.addEventListener('click', () => controller?.abort());
 
@@ -112,8 +121,8 @@ function initializeManuscript() {
                 }
                 setStatus(stages[event.stage] + (measured ? ` · ${event.completed} / ${event.total}` : '…'));
             });
-            lastReportMode = payload.review_mode;
-            renderManuscript(payload, results, openSettings);
+            renderManuscript(payload, results);
+            lastReview = {mode: payload.review_mode, live: live.checked};
             setStatus('Report ready.');
         } catch (error) {
             setStatus(error.name === 'AbortError' ? 'Review canceled.' : (error.message || 'The manuscript could not be reviewed.'), error.name !== 'AbortError');

@@ -18,19 +18,7 @@
             </label>
             <label class="ms-title-label" for="manuscriptTitle">Manuscript title <span>Optional</span></label>
             <input id="manuscriptTitle" class="ms-title-input" maxlength="240" type="text" placeholder="Enter the title for a more precise literature search">
-            <div class="ms-options">
-                <details id="manuscriptSettings" class="ms-settings" open>
-                    <summary>Review settings</summary>
-                    <label for="manuscriptMode"><strong>Analysis method</strong></label>
-                    <select id="manuscriptMode" class="ms-title-input" aria-describedby="manuscriptModeHelp">
-                        <option value="current">Trained model only · Quick review</option>
-                        <option value="hybrid">LLM + trained model · Recommended</option>
-                        <option value="llm">LLM only · Manuscript critique</option>
-                    </select>
-                    <small id="manuscriptModeHelp"></small>
-                    <label class="ms-literature-setting"><input id="manuscriptLive" type="checkbox" checked><span><strong>Search live literature</strong><small>Shares the title and bibliography DOIs with OpenAlex and Crossref.</small></span></label>
-                </details>
-            </div>
+            <p id="manuscriptDisclosure" class="ms-upload-disclosure">This review sends manuscript content to an external AI service.</p>
             <button id="manuscriptAnalyze" type="submit" class="ms-button">Analyze manuscript <span aria-hidden="true">→</span></button>
             <p id="manuscriptStatus" class="ms-status" role="status" aria-live="polite"></p>
             <div id="manuscriptProgress" class="ms-progress" hidden>

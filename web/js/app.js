@@ -9,7 +9,8 @@ async function loadViewTemplates() {
         'audit.html',
         'benchmarks.html',
         'compare.html',
-        'topic_feasibility.html'
+        'topic_feasibility.html',
+        'settings.html'
     ];
     
     const container = document.getElementById('viewsContainer');
@@ -18,7 +19,7 @@ async function loadViewTemplates() {
     try {
         const responses = await Promise.all(
             viewList.map(async (v) => {
-                const version = v === 'manuscript.html' ? 'workspace2' : 'workspace1';
+                const version = v === 'manuscript.html' ? 'workspace4' : 'workspace1';
                 let res = await fetch(`/views/${v}?v=${version}`);
                 if (!res.ok) {
                     res = await fetch(`/static/views/${v}?v=${version}`);

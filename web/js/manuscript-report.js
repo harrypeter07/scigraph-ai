@@ -355,7 +355,7 @@ function renderCitationOutlook(report) {
     return section;
 }
 
-function renderManuscript(report, results, openSettings) {
+function renderManuscript(report, results) {
     const sheet = msElement('article', null, 'ms-report-sheet');
     const header = msElement('header', null, 'ms-report-header');
     const title = msElement('div', null, 'ms-report-title');
@@ -370,8 +370,7 @@ function renderManuscript(report, results, openSettings) {
     const previous = results.querySelector('a[download]');
     if (previous) URL.revokeObjectURL(previous.href);
     actions.setAttribute('aria-label', 'Manuscript report actions');
-    actions.append(msButton('Review settings', openSettings, 'ms-toolbar-button'),
-        msButton('Review another file', () => document.getElementById('manuscriptFile').click(), 'ms-toolbar-button'), download);
+    actions.append(msButton('Review another file', () => document.getElementById('manuscriptFile').click(), 'ms-toolbar-button'), download);
     header.append(title);
 
     const counts = msElement('dl', null, 'ms-report-counts');

@@ -22,8 +22,25 @@
             <button id="manuscriptAnalyze" type="submit" class="ms-button">Analyze manuscript <span aria-hidden="true">→</span></button>
             <p id="manuscriptStatus" class="ms-status" role="status" aria-live="polite"></p>
             <div id="manuscriptProgress" class="ms-progress" hidden>
-                <progress id="manuscriptProgressBar" aria-label="Current review stage progress"></progress>
-                <button id="manuscriptCancel" type="button">Cancel</button>
+                <div class="ms-progress-header">
+                    <span class="ms-progress-spinner" aria-hidden="true"></span>
+                    <div class="ms-progress-status" role="status" aria-live="polite" aria-atomic="true">
+                        <strong id="manuscriptProgressStage"></strong>
+                        <p id="manuscriptProgressDetail"></p>
+                    </div>
+                    <button id="manuscriptCancel" type="button">Cancel</button>
+                </div>
+                <div class="ms-progress-track" aria-hidden="true"><span></span></div>
+                <progress class="ms-progress-meter" id="manuscriptProgressBar" aria-label="Current review stage progress" aria-describedby="manuscriptProgressStage manuscriptProgressDetail"></progress>
+                <ol class="ms-progress-steps" aria-label="Review stages">
+                    <li>Read manuscript</li>
+                    <li>Analyze evidence</li>
+                    <li>Build report</li>
+                </ol>
+                <div class="ms-progress-meta">
+                    <span id="manuscriptProgressConnection"></span>
+                    <span id="manuscriptProgressElapsed"></span>
+                </div>
             </div>
         </form>
         <aside class="ms-panel ms-explainer">

@@ -8,8 +8,7 @@ function initializeManuscript() {
     const live = document.getElementById('manuscriptLive');
     const mode = document.getElementById('manuscriptMode');
     const modeHelp = document.getElementById('manuscriptModeHelp');
-    const progress = document.getElementById('manuscriptProgress');
-    const progressBar = document.getElementById('manuscriptProgressBar');
+    const reviewProgress = initializeManuscriptProgress(document.getElementById('manuscriptProgress'));
     const cancel = document.getElementById('manuscriptCancel');
     const button = document.getElementById('manuscriptAnalyze');
     const status = document.getElementById('manuscriptStatus');
@@ -90,9 +89,8 @@ function initializeManuscript() {
         controller = new AbortController();
         form.classList.add('ms-pending');
         results.hidden = true;
-        progress.hidden = false;
-        progressBar.removeAttribute('value');
-        setStatus('Uploading manuscript…');
+        setStatus('');
+        reviewProgress.start(/\.docx$/i.test(file.name) ? 'sections' : 'pages');
         try {
             const response = await fetch(`/api/v1/manuscripts/analyze/stream?live=${live.checked}&mode=${mode.value}`, {
                 method: 'POST',
@@ -105,22 +103,7 @@ function initializeManuscript() {
                 const error = await response.json().catch(() => ({}));
                 throw new Error(typeof error.detail === 'string' ? error.detail : 'The review could not start.');
             }
-            const payload = await readManuscriptEvents(response, event => {
-                const stages = {
-                    extract: 'Extracting manuscript text', checklist: 'Checking manuscript structure',
-                    graph: 'Checking the research graph', literature: 'Looking up literature',
-                    llm: 'Reviewing manuscript evidence', synthesis: 'Writing the manuscript assessment',
-                    export: 'Preparing the PDF report'
-                };
-                const measured = event.total > 0;
-                if (measured) {
-                    progressBar.max = event.total;
-                    progressBar.value = event.completed;
-                } else {
-                    progressBar.removeAttribute('value');
-                }
-                setStatus(stages[event.stage] + (measured ? ` · ${event.completed} / ${event.total}` : '…'));
-            });
+            const payload = await readManuscriptEvents(response, reviewProgress.update);
             renderManuscript(payload, results);
             lastReview = {mode: payload.review_mode, live: live.checked};
             setStatus('Report ready.');
@@ -129,7 +112,7 @@ function initializeManuscript() {
         } finally {
             button.disabled = fileInput.disabled = mode.disabled = live.disabled = titleInput.disabled = false;
             form.classList.remove('ms-pending');
-            progress.hidden = true;
+            reviewProgress.stop();
             controller = undefined;
         }
     });
@@ -140,8 +123,89 @@ const manuscriptModes = {
     llm: 'Reviews the draft’s reasoning and writing without running the citation model. Manuscript content is sent to an external LLM service for review.'
 };
 
+const manuscriptProgressStages = {
+    upload: {step: 0, label: 'Uploading manuscript', detail: 'Sending your file to the review service.'},
+    extract: {step: 0, label: 'Reading manuscript', detail: 'Extracting the text from your file.'},
+    checklist: {step: 1, label: 'Checking manuscript structure', detail: 'Looking at the organization and content of the draft.'},
+    graph: {step: 1, label: 'Checking the research graph', detail: 'Looking for indexed references and related papers.'},
+    literature: {step: 1, label: 'Looking up literature', detail: 'Checking references and searching for related research.'},
+    llm: {step: 1, label: 'Analyzing manuscript evidence', detail: 'Examining the manuscript in batches.'},
+    synthesis: {step: 2, label: 'Writing the assessment', detail: 'Combining the findings and suggested revisions.'},
+    export: {step: 2, label: 'Preparing the PDF report', detail: 'Formatting the results for download.'},
+};
 
-async function readManuscriptEvents(response, onProgress) {
+function initializeManuscriptProgress(panel) {
+    const stageLabel = panel.querySelector('#manuscriptProgressStage');
+    const detail = panel.querySelector('#manuscriptProgressDetail');
+    const meter = panel.querySelector('#manuscriptProgressBar');
+    const steps = panel.querySelectorAll('.ms-progress-steps li');
+    const connection = panel.querySelector('#manuscriptProgressConnection');
+    const elapsed = panel.querySelector('#manuscriptProgressElapsed');
+    let started;
+    let lastSignal;
+    let clock;
+    let unitName;
+
+    function displayStage(stage, completed, total) {
+        const phase = manuscriptProgressStages[stage];
+        if (!phase) return;
+        const measured = Number.isInteger(total) && total > 0 && Number.isInteger(completed);
+        if (measured) {
+            meter.max = total;
+            meter.value = completed;
+            panel.style.setProperty('--review-progress', `${100 * meter.position}%`);
+        } else {
+            meter.removeAttribute('value');
+        }
+        panel.dataset.track = measured && completed > 0 ? 'measured' : 'waiting';
+        stageLabel.textContent = phase.label;
+        const note = stage === 'llm' && completed < total ? ' Updates arrive as batches finish.' : '';
+        detail.textContent = measured
+            ? `${completed} of ${total} ${total === 1 ? unitName.slice(0, -1) : unitName} ${stage === 'extract' ? 'read' : 'processed'}.${note}`
+            : phase.detail;
+
+        steps.forEach((item, index) => {
+            item.dataset.state = index < phase.step ? 'complete' : index === phase.step ? 'active' : 'pending';
+            if (index === phase.step) item.setAttribute('aria-current', 'step');
+            else item.removeAttribute('aria-current');
+        });
+    }
+
+    function displayActivity() {
+        const now = performance.now();
+        const seconds = Math.floor((now - started) / 1000);
+        elapsed.textContent = `Elapsed ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+        if (lastSignal === undefined) {
+            connection.textContent = 'Connecting to review service';
+        } else {
+            connection.textContent = now - lastSignal < 18000 ? 'Server responding' : 'Waiting for a server update';
+        }
+    }
+
+    return {
+        start(units) {
+            unitName = units;
+            started = performance.now();
+            lastSignal = undefined;
+            displayStage('upload');
+            displayActivity();
+            panel.hidden = false;
+            panel.scrollIntoView({block: 'nearest'});
+            clock = window.setInterval(displayActivity, 1000);
+        },
+        update(event) {
+            lastSignal = performance.now();
+            if (event.type === 'progress') displayStage(event.stage, event.completed, event.total);
+            displayActivity();
+        },
+        stop() {
+            window.clearInterval(clock);
+            panel.hidden = true;
+        },
+    };
+}
+
+async function readManuscriptEvents(response, onUpdate) {
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = '';
     let report;
@@ -157,7 +221,7 @@ async function readManuscriptEvents(response, onProgress) {
             while ((newline = buffer.indexOf('\n')) !== -1) {
                 const event = JSON.parse(buffer.slice(0, newline));
                 buffer = buffer.slice(newline + 1);
-                if (event.type === 'progress') onProgress(event);
+                if (event.type === 'progress' || event.type === 'heartbeat') onUpdate(event);
                 if (event.type === 'error') throw new Error(event.detail);
                 if (event.type === 'report') report = event.report;
             }

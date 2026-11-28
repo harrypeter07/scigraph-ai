@@ -12,6 +12,9 @@ from api.config import settings
 
 BUNDLE = settings.CHECKPOINTS_DIR / "manuscript_sage.joblib"
 CLASSES = ("Lower", "Middle", "Top")
+CITATION_TIERS = dict(zip(CLASSES, (
+    "Below the 50th percentile", "50th to below the 90th percentile", "90th percentile and above",
+)))
 TITLE_WORD = re.compile(r"\w+", re.UNICODE)
 NEIGHBOR_METADATA = 3
 
@@ -74,8 +77,21 @@ class ManuscriptGraph:
             raise ValueError("Incompatible manuscript model bundle.")
         frame = pd.read_parquet(settings.DATA_DIR / "works.parquet", columns=[
             "work_id", "title", "doi", "publication_year", "primary_topic_id",
+            "primary_field_name", "future_citations_5y", "impact_class",
         ])
-        self.rows = frame.fillna("").to_dict("records")
+        self.rows = frame.drop(columns=["future_citations_5y", "impact_class"]).fillna("").to_dict("records")
+        self.cohorts = {}
+        for (field, year), cohort in frame.dropna(
+            subset=["primary_field_name", "future_citations_5y", "impact_class"],
+        ).groupby(["primary_field_name", "publication_year"]):
+            counts = cohort.groupby("impact_class")["future_citations_5y"].agg(["min", "max"])
+            if all(tier in counts.index for tier in (0, 1, 2)):
+                middle = int(counts.loc[1, "min"])
+                top = int(counts.loc[2, "min"])
+                if counts.loc[0, "max"] < middle and counts.loc[1, "max"] < top:
+                    self.cohorts.setdefault(field, {})[int(year)] = {
+                        "year": int(year), "papers": len(cohort), "middle_min": middle, "top_min": top,
+                    }
         self.work_ids = frame["work_id"].tolist()
         self.titles = np.array([title_key(row["title"]) for row in self.rows])
         self.years = frame["publication_year"].to_numpy()
@@ -92,6 +108,11 @@ class ManuscriptGraph:
         totals = self.counts.loc[self.counts["year"] < year].groupby("work_id")["cited_by_count"].sum()
         citations = totals.reindex(self.work_ids, fill_value=0).to_numpy()
         return neighbor_features(self.features, self.years, year, citations)
+
+    def reference_cohort(self, field, as_of_year):
+        years = self.cohorts.get(field, {})
+        completed = [year for year in years if year + 5 < as_of_year]
+        return years[max(completed)] if completed else None
 
     def analyze(self, title, dois, year, *, relevance_check=None):
         key = title_key(title)
@@ -131,7 +152,8 @@ class ManuscriptGraph:
                 status="experimental", tier=max(primary, key=primary.get), probabilities=primary,
                 model="Heterogeneous GraphSAGE" if report["selected"] == "heterogeneous_graph" else "Title-only neural baseline",
                 year=year,
-                summary="Estimated citation impact over five years relative to published papers in sampled topic and year groups. "
+                summary="Estimated citation impact relative to sampled papers in the same field and publication year, "
+                        "using citations received in years 3–5 after publication. "
                         "Accuracy for unpublished drafts is unknown. Publication acceptance is outside this estimate.",
             )
             forecast["graph_probabilities"] = variants["heterogeneous_graph"]
@@ -145,6 +167,7 @@ class ManuscriptGraph:
                 node["relationships"].append(relationship)
         evidence = {
             "topic": self.topic_names.get(self.topics[grounded_neighbors[0]]) if grounded_neighbors else None,
+            "field": (self.rows[grounded_neighbors[0]]["primary_field_name"] or None) if grounded_neighbors else None,
             "topic_neighbors": [self.rows[i]["work_id"] for i in grounded_neighbors],
             "reference_neighbors": [self.rows[i]["work_id"] for i in refs],
             "inference_ran": graph_ran,

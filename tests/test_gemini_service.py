@@ -1,16 +1,25 @@
-import pytest
-import httpx
-from ml.gemini_service import GeminiService, gemini_service
+import json
 
-def test_gemini_service_initialization():
-    assert gemini_service is not None
-    assert len(gemini_service._keys) > 0
-    assert gemini_service.is_available() is True
-    assert gemini_service.get_active_key() is not None
+import httpx
+import pytest
+from ml.gemini_service import FLASH_MODELS, GeminiService, gemini_service
+
+def test_gemini_service_initialization(monkeypatch):
+    monkeypatch.setattr("dotenv.dotenv_values", lambda _: {})
+    for name in ["GEMINI_API_KEY", "GEMINI_API_KEYS", *(f"GEMINI_API_KEY_{i}" for i in range(1, 10))]:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+    service = GeminiService()
+    assert not service.is_available()
+    assert service.model_name == FLASH_MODELS[0]
+
+    monkeypatch.setenv("GEMINI_API_KEYS", "test-key-a,test-key-b,test-key-a")
+    assert GeminiService()._keys == ["test-key-a", "test-key-b"]
 
 
 def test_structured_requests_rotate_past_a_rate_limited_key(monkeypatch):
     service = GeminiService()
+    service._models = FLASH_MODELS
     service._keys = ["fixture-rate-limited", "fixture-available"]
     requests = []
 
@@ -30,6 +39,53 @@ def test_structured_requests_rotate_past_a_rate_limited_key(monkeypatch):
     assert service.generate_json("test") == {"status": "ok"}
     assert service.generate_json("test again") == {"status": "ok"}
     assert requests == ["fixture-rate-limited", "fixture-available", "fixture-available"]
+
+
+@pytest.mark.parametrize("primary_failure", [429, 503])
+def test_model_failover_reuses_key_and_preserves_pdf_and_schema(monkeypatch, primary_failure):
+    service = GeminiService()
+    service._models = FLASH_MODELS
+    service._keys = ["fixture-key"]
+    requests = []
+    schema = {"type": "object"}
+
+    def reply(request):
+        model = request.url.path.rsplit("/", 1)[1].split(":")[0]
+        requests.append(model)
+        payload = json.loads(request.content)
+        assert request.headers["x-goog-api-key"] == "fixture-key"
+        assert payload["contents"][0]["parts"][1]["inlineData"]["data"] == "cGRm"
+        assert payload["generationConfig"]["responseJsonSchema"] == schema
+        if model == FLASH_MODELS[0]:
+            return httpx.Response(primary_failure)
+        if model == FLASH_MODELS[1]:
+            return httpx.Response(404)
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"status":"ok"}'}]}}]})
+
+    client = httpx.Client
+    monkeypatch.setattr("ml.gemini_service.httpx.Client",
+                        lambda **kwargs: client(transport=httpx.MockTransport(reply), **kwargs))
+    assert service.generate_json("test", schema, "cGRm") == {"status": "ok"}
+    assert service.generate_json("test again", schema, "cGRm") == {"status": "ok"}
+    assert requests == [*FLASH_MODELS, FLASH_MODELS[-1]]
+
+
+def test_provider_content_block_does_not_trigger_fallback(monkeypatch):
+    service = GeminiService()
+    service._models = FLASH_MODELS
+    service._keys = ["fixture-key"]
+    requests = []
+
+    def reply(request):
+        requests.append(request.url.path)
+        return httpx.Response(200, json={"candidates": [{"finishReason": "SAFETY"}]})
+
+    client = httpx.Client
+    monkeypatch.setattr("ml.gemini_service.httpx.Client",
+                        lambda **kwargs: client(transport=httpx.MockTransport(reply), **kwargs))
+    with pytest.raises(RuntimeError, match="blocked the response"):
+        service.generate_json("test")
+    assert len(requests) == 1
 
 def test_gemini_fallback_prediction():
     m1_sample = {

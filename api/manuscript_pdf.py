@@ -75,6 +75,7 @@ def build_report(report):
     coverage = report["coverage"]
     synthesis = report["synthesis"] or {}
     findings = report.get("findings", synthesis.get("priorities", []))
+    strengths = report.get("strengths", synthesis.get("strengths", []))
     bibliography = report["bibliography"]
     counts = [
         (f"{report['unit_type'].capitalize()}s in draft", coverage["total"]),
@@ -83,20 +84,53 @@ def build_report(report):
         ("Literature records", len(report["literature"])),
     ]
     story.append(grid([[paragraph(label, note), paragraph(value, tag)] for label, value in counts], columns=4))
-    story.append(Spacer(1, 12))
-    estimate = report["forecast"]
-    if estimate["status"] == "experimental":
-        forecast_title = f"{estimate['tier']} estimated citation tier"
-        probabilities = "  /  ".join(f"{label} {value:.1%}" for label, value in estimate["probabilities"].items())
-    else:
-        forecast_title = "No estimate available"
+    heading("Review summary")
     if synthesis.get("overview"):
-        heading("Manuscript assessment")
         story.append(paragraph(synthesis["overview"]))
+    unit = report["unit_type"]
+    readable = coverage["text"] + coverage["visual"]
+    story.append(paragraph(f"{readable} of {coverage['total']} {unit}s readable."))
+    for label, items, empty in (
+        ("Main strength", strengths, "No specific strength was identified in the material reviewed."),
+        ("First revision", findings, "No specific revision was identified in the material reviewed."),
+    ):
+        finding = items[0] if items else None
+        source = f" ({report['pages'][finding['unit'] - 1]['label']})" if finding else ""
+        story.append(paragraph(f"{label}: {finding['finding'] + source if finding else empty}"))
+
+    estimate = report["forecast"]
+    predicted = estimate["status"] == "experimental"
+    heading("Citation outlook")
+    context = estimate["context"]
+    metrics = [
+        paragraph(f"{estimate['tier']} estimated citation tier" if predicted else "No estimate available", tag),
+        paragraph(estimate["summary"], note),
+        paragraph(f"Research field: {context['field'] or 'Unconfirmed'}"),
+    ]
+    if context["topic"]:
+        metrics.append(paragraph(f"Research topic: {context['topic']}"))
+    if context["basis"]:
+        metrics.append(paragraph(context["basis"], note))
+    for tier, threshold in estimate["tiers"].items():
+        probability = f"  |  Model probability {estimate['probabilities'][tier]:.1%}" if predicted else ""
+        metrics.append(paragraph(f"{tier}: {threshold}{probability}", note))
+    cohort = estimate["reference_cohort"]
+    if cohort:
+        metrics.append(paragraph(
+            f"Historical reference: {context['field']}, {cohort['year']} ({cohort['papers']:,} papers). "
+            f"Lower under {cohort['middle_min']:,} citations, Middle {cohort['middle_min']:,}–{cohort['top_min'] - 1:,}, "
+            f"Top {cohort['top_min']:,} or more. Counts cover years 3–5 after publication.", note,
+        ))
+    story.append(card(metrics))
+
+    if report.get("limitations"):
+        story.append(Spacer(1, 8))
+        story.append(card([paragraph("Review coverage", tag),
+                           *(paragraph(warning, note) for warning in report["limitations"])]))
+    heading("Manuscript evidence")
     if not findings:
         heading("What needs attention")
         story.append(paragraph("No specific revisions were identified in the material reviewed.", note))
-    strengths = report.get("strengths", synthesis.get("strengths", []))
     for title_text, items in (("What needs attention", findings), ("Strengths to preserve", strengths)):
         if not items:
             continue
@@ -122,20 +156,28 @@ def build_report(report):
             story.extend([grid(cells[:1], columns=1), Spacer(1, 8), grid(cells[1:])])
         else:
             story.append(grid(cells))
-    if estimate["status"] != "off":
-        heading("Citation outlook")
-        story.append(card([
-            paragraph(forecast_title, tag), paragraph(estimate["summary"], note),
-            *([paragraph(f"Research topic: {report['graph']['topic']}", note)] if report["graph"].get("topic") else []),
-            *([paragraph(f"Tier probabilities: {probabilities}", note)] if estimate["status"] == "experimental" else []),
-            *([paragraph("Graph comparison: " + " / ".join(
-                f"{label} {value:.1%}" for label, value in estimate["graph_probabilities"].items()), note)]
-                if estimate.get("graph_probabilities") else []),
-        ]))
-    if report.get("limitations"):
-        story.append(Spacer(1, 8))
-        story.append(card([paragraph("Review coverage", tag),
-                           *(paragraph(warning, note) for warning in report["limitations"])]))
+    heading("Page and section coverage")
+    for page in report["pages"]:
+        reviewed = page["status"].endswith(("excerpt verified", "visual review"))
+        status = "Detailed observations" if reviewed else "Text available" if page["words"] else "Needs a readable copy"
+        if page["status"].endswith("visual review"):
+            status = "Visual observations"
+        items = [Paragraph(f'<a name="unit-{page["number"]}"/>{escape(page["label"])} · {status}', tag)]
+        if page["summary"] and (page["words"] or reviewed):
+            items.append(paragraph(page["summary"]))
+        if reviewed and page["excerpt"]:
+            items.append(paragraph(page["excerpt"], note))
+        if page["revision"]:
+            items.append(paragraph(page["revision"]))
+        if page.get("references"):
+            references = page["references"]
+            items.append(paragraph(f"Bibliography evidence: {references['resolved']} of {references['detected']} DOI records matched.", note))
+        story.append(KeepTogether(items))
+
+    heading("Related research")
+    if estimate.get("graph_probabilities"):
+        story.append(paragraph("Graph comparison: " + " / ".join(
+            f"{label} {value:.1%}" for label, value in estimate["graph_probabilities"].items()), note))
     neighbors = report["graph"].get("neighbors", [])
     if neighbors:
         heading("Indexed research connections")
@@ -166,23 +208,6 @@ def build_report(report):
         story.append(grid(sources))
     else:
         story.append(paragraph("No verified literature records were found for this manuscript.", note))
-    heading("Page and section coverage")
-    for page in report["pages"]:
-        reviewed = page["status"].endswith(("excerpt verified", "visual review"))
-        status = "Detailed observations" if reviewed else "Text available" if page["words"] else "Needs a readable copy"
-        if page["status"].endswith("visual review"):
-            status = "Visual observations"
-        items = [Paragraph(f'<a name="unit-{page["number"]}"/>{escape(page["label"])} · {status}', tag)]
-        if page["summary"] and (page["words"] or reviewed):
-            items.append(paragraph(page["summary"]))
-        if reviewed and page["excerpt"]:
-            items.append(paragraph(page["excerpt"], note))
-        if page["revision"]:
-            items.append(paragraph(page["revision"]))
-        if page.get("references"):
-            references = page["references"]
-            items.append(paragraph(f"Bibliography evidence: {references['resolved']} of {references['detected']} DOI records matched.", note))
-        story.append(KeepTogether(items))
     if report.get("research_notes"):
         heading("How to interpret the evidence")
         for item in report["research_notes"]:

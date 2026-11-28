@@ -3,7 +3,7 @@
 Provides optional explanations of statistical forecasts with key failover.
 
 Key Design:
-1. Multi-key pool rotation for resilient fallback on 429 quota exhaustion.
+1. Ordered model fallback and key rotation for quota or access errors.
 2. Explanations restricted to supplied observed evidence and limitations.
 3. LLM prose cannot replace the classifier's tier or calibrated probabilities.
 4. Graceful fallback to primary M1 model if Gemini service is unreachable or unconfigured.
@@ -16,19 +16,13 @@ import logging
 import threading
 import time
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional
 import httpx
 
 logger = logging.getLogger("scigraph.gemini")
 
-# Try importing google.genai
-try:
-    from google import genai
-    from google.genai import types
-    HAS_GENAI = True
-except ImportError:
-    HAS_GENAI = False
-    logger.debug("Gemini service will use its REST client.")
+FLASH_MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
+SAFETY_STOPS = {"SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "MODEL_ARMOR", "RECITATION"}
 
 
 class GeminiService:
@@ -36,8 +30,10 @@ class GeminiService:
         self._lock = threading.Lock()
         self._keys: List[str] = []
         self._current_key_idx = 0
-        self._model_name = "gemini-3.1-flash-lite"
-        self._retry_after = {}
+        self._models = FLASH_MODELS
+        self._key_retry_after = {}
+        self._model_key_retry_after = {}
+        self._model_retry_after = {}
         self._request_slots = threading.BoundedSemaphore(4)
         self._load_keys()
 
@@ -50,7 +46,11 @@ class GeminiService:
         except ImportError:
             pass
         configuration.update(os.environ)
-        self._model_name = (configuration.get("GEMINI_MODEL") or self._model_name).strip()
+        preferred = (configuration.get("GEMINI_MODEL") or "").strip()
+        if preferred in FLASH_MODELS:
+            self._models = (preferred, *(model for model in FLASH_MODELS if model != preferred))
+        elif preferred:
+            logger.info("Ignoring an unsupported Gemini model override. Using the Flash model order.")
         values = [configuration.get("GEMINI_API_KEY", "")]
         values.extend((configuration.get("GEMINI_API_KEYS") or "").split(","))
         values.extend(configuration.get(f"GEMINI_API_KEY_{i}", "") for i in range(1, 10))
@@ -63,23 +63,34 @@ class GeminiService:
         with self._lock:
             return self._keys[self._current_key_idx % len(self._keys)]
 
-    def rotate_key(self):
-        """Advances to the next API key in the rotation pool."""
-        with self._lock:
-            if len(self._keys) > 1:
-                self._current_key_idx = (self._current_key_idx + 1) % len(self._keys)
-                logger.info(f"Rotated to Gemini API key index {self._current_key_idx}")
-
     def is_available(self) -> bool:
         """Returns True if Gemini can be called."""
         return bool(self._keys)
 
     @property
     def model_name(self):
-        return self._model_name
+        return self._models[0]
+
+    def _check_key(self, model, index):
+        with self._lock:
+            now = time.monotonic()
+            return now >= max(self._key_retry_after.get(index, 0),
+                              self._model_key_retry_after.get((model, index), 0))
+
+    def _cool_down_key(self, model, index, status, invalid_key):
+        with self._lock:
+            now = time.monotonic()
+            if invalid_key or status == 401:
+                self._key_retry_after[index] = now + 300
+            else:
+                self._model_key_retry_after[(model, index)] = now + (60 if status == 429 else 300)
+
+    def _cool_down_model(self, model):
+        with self._lock:
+            self._model_retry_after[model] = time.monotonic() + 60
 
     def generate_json(self, prompt, schema=None, pdf_base64=None, max_tokens=8192):
-        """Generate structured analysis without putting credentials in request URLs."""
+        """Try available keys for each model while keeping the original request and schema."""
         if not self._keys:
             raise RuntimeError("Gemini keys are not configured.")
         parts = [{"text": prompt}]
@@ -88,57 +99,74 @@ class GeminiService:
         config = {
             "temperature": 0.15, "responseMimeType": "application/json",
             "maxOutputTokens": max_tokens,
+            "thinkingConfig": {"thinkingLevel": "LOW"},
         }
         if schema:
             config["responseJsonSchema"] = schema
-        model = self._model_name
-        if not re.fullmatch(r"[a-zA-Z0-9_.-]+", model):
-            raise RuntimeError("Gemini model configuration is invalid.")
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        if model.startswith("gemini-3"):
-            config["thinkingConfig"] = {"thinkingLevel": "LOW"}
         with self._lock:
             start = self._current_key_idx
             indices = [(start + offset) % len(self._keys) for offset in range(len(self._keys))]
-        with self._request_slots, httpx.Client(timeout=httpx.Timeout(55, connect=5)) as client:
-            retry_temporary_error = True
-            for index in indices:
+        payload = {"contents": [{"parts": parts}], "generationConfig": config}
+        with self._request_slots, httpx.Client() as client:
+            deadline = time.monotonic() + 95
+            for model in self._models:
                 with self._lock:
-                    if self._retry_after.get(index, 0) > time.monotonic():
+                    if time.monotonic() < self._model_retry_after.get(model, 0):
                         continue
-                try:
-                    headers = {"x-goog-api-key": self._keys[index]}
-                    payload = {"contents": [{"parts": parts}], "generationConfig": config}
-                    response = client.post(url, headers=headers, json=payload)
-                    if retry_temporary_error and response.status_code in {502, 503, 504}:
-                        retry_temporary_error = False
-                        time.sleep(0.7)
-                        response = client.post(url, headers=headers, json=payload)
-                except httpx.RequestError as exc:
-                    raise RuntimeError("Gemini could not be reached.") from exc
-                invalid_key = False
-                if response.status_code == 400:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+                for index in indices:
+                    if not self._check_key(model, index):
+                        continue
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise RuntimeError("Gemini request timed out.")
                     try:
-                        details = response.json().get("error", {}).get("details", [])
-                        invalid_key = any(detail.get("reason") in {"API_KEY_INVALID", "API_KEY_EXPIRED"}
-                                          for detail in details if isinstance(detail, dict))
-                    except (ValueError, AttributeError):
-                        pass
-                if invalid_key or response.status_code in {401, 403, 429}:
+                        response = client.post(
+                            url, headers={"x-goog-api-key": self._keys[index]}, json=payload,
+                            timeout=httpx.Timeout(min(40, remaining), connect=min(5, remaining)),
+                        )
+                    except (httpx.ReadTimeout, httpx.ReadError):
+                        self._cool_down_model(model)
+                        break
+                    except httpx.RequestError as exc:
+                        raise RuntimeError("Gemini could not be reached.") from exc
+                    status = response.status_code
+                    invalid_key = False
+                    if status in {400, 403}:
+                        try:
+                            details = response.json().get("error", {}).get("details", [])
+                            invalid_key = any(detail.get("reason") in {"API_KEY_INVALID", "API_KEY_EXPIRED"}
+                                              for detail in details if isinstance(detail, dict))
+                        except (ValueError, AttributeError, TypeError):
+                            pass
+                    if invalid_key or status in {401, 403, 404, 429}:
+                        self._cool_down_key(model, index, status, invalid_key)
+                        continue
+                    if status >= 500:
+                        self._cool_down_model(model)
+                        break
+                    if status != 200:
+                        raise RuntimeError(f"Gemini returned HTTP {status}.")
+                    try:
+                        result = response.json()
+                        if (result.get("promptFeedback") or {}).get("blockReason"):
+                            raise RuntimeError("Gemini blocked the request.")
+                        candidate = result["candidates"][0]
+                        if candidate.get("finishReason") in SAFETY_STOPS:
+                            raise RuntimeError("Gemini blocked the response.")
+                        text = "".join(part.get("text", "") for part in candidate["content"]["parts"]
+                                       if not part.get("thought"))
+                        data = json.loads(text)
+                        if not isinstance(data, dict):
+                            break
+                    except (AttributeError, KeyError, IndexError, ValueError, TypeError):
+                        break
                     with self._lock:
-                        self._retry_after[index] = time.monotonic() + (60 if response.status_code == 429 else 300)
-                        if self._current_key_idx == index:
-                            self._current_key_idx = (index + 1) % len(self._keys)
-                    continue
-                if response.status_code != 200:
-                    raise RuntimeError(f"Gemini returned HTTP {response.status_code}.")
-                try:
-                    candidate = response.json()["candidates"][0]
-                    text = "".join(p.get("text", "") for p in candidate["content"]["parts"] if not p.get("thought"))
-                    return json.loads(text)
-                except (KeyError, IndexError, ValueError, TypeError) as exc:
-                    raise RuntimeError("Gemini returned an incomplete review.") from exc
-        raise RuntimeError("Gemini access or quota is unavailable.")
+                        self._current_key_idx = index
+                    if model != self.model_name:
+                        logger.info("Gemini response served by fallback model %s.", model)
+                    return data
+        raise RuntimeError("The configured Gemini models could not return a response.")
 
     def _build_prompt(self, paper_context, cohort_info, m1_prediction=None):
         """Explain observed inputs without inventing a second classifier."""
@@ -157,43 +185,8 @@ class GeminiService:
             "Return JSON containing only gemini_reasoning. Facts: " + facts
         )
 
-    def _generate_with_retry(self, prompt: str, json_mode: bool = True) -> str:
-        """Executes Gemini generation with auto-rotation across API keys on 429/quota."""
-        if not HAS_GENAI and json_mode:
-            return json.dumps(self.generate_json(prompt))
-        if not HAS_GENAI or not self._keys:
-            raise RuntimeError("Gemini client or keys not available")
-
-        attempts = min(4, len(self._keys))
-        last_error = None
-
-        for attempt in range(attempts):
-            api_key = self.get_active_key()
-            try:
-                client = genai.Client(api_key=api_key)
-                cfg = None
-                if hasattr(types, "GenerateContentConfig") and json_mode:
-                    cfg = types.GenerateContentConfig(
-                        temperature=0.15,
-                        response_mime_type="application/json"
-                    )
-                response = client.models.generate_content(
-                    model=self._model_name,
-                    contents=prompt,
-                    config=cfg
-                )
-                raw_text = response.text if hasattr(response, "text") else str(response)
-                return raw_text
-            except Exception as exc:
-                err_msg = str(exc)
-                logger.warning("Gemini SDK attempt %s failed (%s).", attempt + 1, type(exc).__name__)
-                last_error = type(exc).__name__
-                if "429" in err_msg or "quota" in err_msg.lower() or "resource_exhausted" in err_msg.lower():
-                    self.rotate_key()
-                elif "403" in err_msg or "api_key" in err_msg.lower():
-                    self.rotate_key()
-
-        raise RuntimeError(f"All Gemini retry attempts exhausted. Last error: {last_error}")
+    def _generate_with_retry(self, prompt: str) -> str:
+        return json.dumps(self.generate_json(prompt))
 
     def predict(
         self,
@@ -208,7 +201,7 @@ class GeminiService:
 
         prompt = self._build_prompt(paper_context, cohort_info, m1_prediction)
         try:
-            raw_text = self._generate_with_retry(prompt, json_mode=True)
+            raw_text = self._generate_with_retry(prompt)
             parsed = self._parse_gemini_json(raw_text)
             if parsed:
                 if m1_prediction:
@@ -216,7 +209,7 @@ class GeminiService:
                     parsed = dict(m1_prediction)
                     parsed["gemini_reasoning"] = reasoning
                 parsed["mode"] = "G"
-                parsed["commentary_source"] = f"Gemini ({self._model_name}); unvalidated prose"
+                parsed["commentary_source"] = "LLM-generated commentary"
                 return parsed
             else:
                 logger.warning("Gemini explanation response could not be parsed.")
@@ -416,7 +409,7 @@ Respond ONLY with valid, raw JSON matching this exact structure:
   ]
 }}
 """
-        raw_response = self._generate_with_retry(prompt, json_mode=True)
+        raw_response = self._generate_with_retry(prompt)
         cleaned = raw_response.strip()
         if cleaned.startswith("```json"):
             cleaned = cleaned[7:]

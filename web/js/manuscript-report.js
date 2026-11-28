@@ -52,13 +52,48 @@ function msPassage(finding, withContext = false) {
     return passage;
 }
 
-function renderManuscriptOverview(report, openPage, openSource) {
+function renderManuscriptSummary(report, openPage, openFindings) {
     const content = msElement('div', null, 'ms-result-stack');
-    if (report.synthesis?.overview) {
-        const summary = msSection('Assessment');
-        summary.append(msElement('p', report.synthesis.overview, 'ms-assessment'));
-        content.append(summary);
+    const summary = msSection('Review summary');
+    const highlights = msElement('dl', null, 'ms-summary-highlights');
+    const unit = report.unit_type === 'page' ? 'pages' : 'sections';
+    const text = report.coverage.text;
+    const visual = report.coverage.visual;
+    const coverage = text + visual;
+    const rows = [
+        ['Manuscript coverage', `${coverage} of ${report.coverage.total} ${unit} readable${visual ? ` (${visual} reviewed visually)` : ''}`],
+        ['Main strength', report.strengths?.[0] || 'No specific strength was identified in the material reviewed.'],
+        ['First revision', report.findings?.[0] || 'No specific revision was identified in the material reviewed.']
+    ];
+    for (const [label, value] of rows) {
+        const item = msElement('div');
+        const detail = msElement('dd', value.finding || value);
+        const page = report.pages.find(candidate => candidate.number === value.unit);
+        if (page) detail.append(' ', msButton(page.label, () => openPage(page.number, value), 'ms-page-chip'));
+        if (label === 'First revision' && value.action) {
+            detail.append(msElement('p', value.action, 'ms-subtext'));
+        }
+        item.append(msElement('dt', label), detail);
+        highlights.append(item);
     }
+    summary.append(highlights, msButton('See all findings and supporting passages', openFindings));
+    if (report.synthesis?.overview) {
+        const assessment = msDisclosure('Read the full assessment');
+        assessment.append(msElement('p', report.synthesis.overview, 'ms-assessment'));
+        summary.append(assessment);
+    }
+    content.append(summary, renderCitationOutlook(report));
+    if (report.limitations?.length) {
+        const notice = msElement('aside', null, 'ms-report-notice');
+        notice.append(msElement('strong', 'Review coverage'));
+        for (const text of report.limitations) notice.append(msElement('p', text));
+        content.append(notice);
+    }
+    return content;
+}
+
+function renderManuscriptFindings(report, openPage, openSource, pages) {
+    const content = msElement('div', null, 'ms-result-stack');
     for (const [title, findings] of [
         ['What needs attention', report.findings ?? report.synthesis?.priorities],
         ['Strengths to preserve', report.strengths ?? report.synthesis?.strengths]
@@ -96,13 +131,7 @@ function renderManuscriptOverview(report, openPage, openSource) {
         section.append(msButton('Read page evidence', () => openPage(report.pages[0]?.number)));
         content.append(section);
     }
-    if (report.forecast.status !== 'off') content.append(renderCitationOutlook(report));
-    if (report.limitations?.length) {
-        const notice = msElement('aside', null, 'ms-report-notice');
-        notice.append(msElement('strong', 'Review coverage'));
-        for (const text of report.limitations) notice.append(msElement('p', text));
-        content.append(notice);
-    }
+    content.append(pages);
     return content;
 }
 
@@ -267,36 +296,66 @@ function renderCitationOutlook(report) {
     const section = msSection('Citation outlook');
     const card = msElement('div', null, 'ms-citation-card');
     section.append(card);
-    if (estimate.status !== 'experimental') {
-        card.append(msElement('strong', 'No estimate available'),
-            msElement('p', estimate.summary || 'There was not enough comparable citation evidence for an estimate.'));
-        return section;
+    const hasEstimate = estimate.status === 'experimental';
+    const context = estimate.context || {};
+    card.append(msElement('p', hasEstimate ? `${estimate.tier} estimated citation tier` : 'No estimate available', 'ms-citation-tier'),
+        msElement('p', estimate.summary || 'There was not enough comparable citation evidence for an estimate.', 'ms-subtext'));
+    const taxonomy = msElement('dl', null, 'ms-citation-context');
+    for (const [label, value] of [['Research field', context.field || 'Unconfirmed'], ['Research topic', context.topic]]) {
+        if (!value) continue;
+        const item = msElement('div');
+        item.append(msElement('dt', label), msElement('dd', value));
+        taxonomy.append(item);
     }
-    card.append(msElement('strong', `${estimate.tier} estimated citation tier`, 'ms-citation-tier'),
-        msElement('p', estimate.summary, 'ms-subtext'));
-    if (report.graph.topic) card.append(msElement('p', `Research topic: ${report.graph.topic}`));
-    const details = msDisclosure('Tier probabilities and research graph comparison');
-    const variants = [['Draft outlook', estimate.probabilities], ['Graph comparison', estimate.graph_probabilities]];
-    for (const [name, values] of variants) {
-        if (!values) continue;
-        const group = msElement('div', null, 'ms-citation-probs');
-        group.append(msElement('h4', name));
-        for (const [tier, value] of Object.entries(values)) {
+    card.append(taxonomy);
+    if (context.basis) card.append(msElement('p', context.basis, 'ms-subtext'));
+
+    const tiers = msElement('div', null, 'ms-tier-grid');
+    for (const [tier, threshold] of Object.entries(estimate.tiers || {})) {
+        const item = msElement('div', null, 'ms-tier');
+        item.append(msElement('strong', tier), msElement('span', threshold, 'ms-subtext'));
+        const probability = estimate.probabilities?.[tier];
+        if (probability != null) {
+            item.append(msElement('span', msPercent(probability), 'ms-tier-score'));
+        }
+        tiers.append(item);
+    }
+    if (tiers.childElementCount) {
+        card.append(msElement('h4', hasEstimate ? 'Model probabilities by citation tier' : 'How the citation tiers are defined'), tiers);
+    }
+
+    const cohort = estimate.reference_cohort;
+    if (cohort) {
+        card.append(msElement('p',
+            `Historical reference · ${context.field}, ${cohort.year} (${cohort.papers.toLocaleString()} papers): `
+            + `Lower under ${cohort.middle_min.toLocaleString()} citations, Middle ${cohort.middle_min.toLocaleString()}–${(cohort.top_min - 1).toLocaleString()}, Top ${cohort.top_min.toLocaleString()} or more.`,
+            'ms-cohort-reference'),
+            msElement('p', 'Counts are for years 3–5 after publication. Each field and publication year has its own cutoffs.', 'ms-subtext'));
+    }
+    if (estimate.graph_probabilities || estimate.evaluation) {
+        const details = msDisclosure('Research graph comparison and benchmark');
+        for (const [tier, value] of Object.entries(estimate.graph_probabilities || {})) {
             const row = msElement('div', null, 'ms-bar-row');
             const bar = msElement('progress');
             bar.max = 1;
             bar.value = value;
             bar.setAttribute('aria-label', `${tier} citation tier`);
             row.append(msElement('span', tier), bar, msElement('strong', msPercent(value)));
-            group.append(row);
+            details.append(row);
         }
-        details.append(group);
+        const evaluation = estimate.evaluation;
+        if (evaluation) {
+            details.append(msElement('p',
+                `Published ${evaluation.test_year} benchmark (${evaluation.covered_count.toLocaleString()} papers with model coverage): `
+                + `title-based model ${msPercent(evaluation.title_only.accuracy)}, graph model ${msPercent(evaluation.heterogeneous_graph.accuracy)}, `
+                + `most common tier ${msPercent(evaluation.majority_accuracy)}. Accuracy for unpublished drafts is unknown.`, 'ms-subtext'));
+        }
+        card.append(details);
     }
-    card.append(details);
     return section;
 }
 
-function renderManuscript(report, results) {
+function renderManuscript(report, results, openSettings) {
     const sheet = msElement('article', null, 'ms-report-sheet');
     const header = msElement('header', null, 'ms-report-header');
     const title = msElement('div', null, 'ms-report-title');
@@ -310,15 +369,15 @@ function renderManuscript(report, results) {
     download.download = `${report.filename.replace(/\.(pdf|docx)$/i, '')}-review.pdf`;
     const previous = results.querySelector('a[download]');
     if (previous) URL.revokeObjectURL(previous.href);
-    actions.append(msButton('Review another file', () => document.getElementById('manuscriptFile').click()), download);
-    header.append(title, actions);
+    actions.setAttribute('aria-label', 'Manuscript report actions');
+    actions.append(msButton('Review settings', openSettings, 'ms-toolbar-button'),
+        msButton('Review another file', () => document.getElementById('manuscriptFile').click(), 'ms-toolbar-button'), download);
+    header.append(title);
 
     const counts = msElement('dl', null, 'ms-report-counts');
     for (const [label, value] of [
-        [report.unit_type === 'page' ? 'Pages in draft' : 'Sections in draft', report.coverage.total],
-        ['Revision findings', (report.findings ?? report.synthesis?.priorities)?.length ?? 0],
-        ['Bibliography matches', `${report.bibliography.doi_records_shown}/${report.bibliography.dois_detected}`],
-        ['Literature records', report.literature.length]
+        ['Strengths', report.strengths?.length ?? 0],
+        ['Revision findings', report.findings?.length ?? 0],
     ]) {
         const cell = msElement('div', null, 'ms-report-count');
         cell.append(msElement('dt', label), msElement('dd', value));
@@ -338,32 +397,38 @@ function renderManuscript(report, results) {
         }
     }
     const pages = createManuscriptPages(report, () => {
-        show('map', true);
-        tabs.scrollIntoView({block: 'start'});
+        show('research', true);
+        document.querySelector('.ms-map-root')?.scrollIntoView({block: 'center'});
     });
     function openPage(number, finding = null) {
-        show('pages');
+        show('evidence');
         pages.select(number, true, finding);
         document.getElementById('manuscriptPageReading')?.scrollIntoView({block: 'start'});
     }
     function openSource(id) {
-        show('sources');
+        show('research');
         const card = document.getElementById(`ms-literature-${id}`);
         card?.focus({ preventScroll: true });
         card?.scrollIntoView({block: 'nearest'});
     }
     const sources = renderManuscriptSources(report, openPage);
+    const research = msElement('div', null, 'ms-result-stack');
+    research.append(msElement('p', `${report.bibliography.doi_records_shown} of ${report.bibliography.dois_detected} bibliography DOIs matched · ${report.literature.length} literature records`, 'ms-subtext'),
+        renderManuscriptMap(report, openPage, openSource), sources);
     if (report.research_notes?.length) {
         const notes = msDisclosure('How to interpret the evidence');
         for (const text of report.research_notes) notes.append(msElement('p', text));
-        sources.append(notes);
+        research.append(notes);
     }
-    sheet.append(header, counts, tabs);
+    header.append(counts);
+    sheet.append(header, tabs);
     for (const [id, label, content] of [
-        ['overview', 'Overview', renderManuscriptOverview(report, openPage, openSource)],
-        ['pages', report.unit_type === 'page' ? 'Page evidence' : 'Section evidence', pages.section],
-        ['map', 'Research map', renderManuscriptMap(report, openPage, openSource)],
-        ['sources', 'Sources', sources]
+        ['overview', 'Summary', renderManuscriptSummary(report, openPage, () => {
+            show('evidence', true);
+            tabs.scrollIntoView({block: 'start'});
+        })],
+        ['evidence', 'Manuscript evidence', renderManuscriptFindings(report, openPage, openSource, pages.section)],
+        ['research', 'Related research', research]
     ]) {
         const button = msButton(label, () => show(id), 'ms-report-tab');
         const panel = msElement('div', null, 'ms-report-tabpanel');
@@ -388,7 +453,7 @@ function renderManuscript(report, results) {
         show(entries[(targets[event.key] + entries.length) % entries.length].id, true);
     });
     show('overview');
-    results.replaceChildren(sheet);
+    results.replaceChildren(actions, sheet);
     results.hidden = false;
     results.scrollIntoView({block: 'start'});
 }

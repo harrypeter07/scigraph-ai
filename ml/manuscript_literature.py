@@ -62,12 +62,15 @@ def is_title_relevant(query, candidate, abstract=""):
 
 def openalex_record(row, kind):
     index = row.get("abstract_inverted_index") or {}
+    topic = row.get("primary_topic") or {}
     ordered = sorted((position, word) for word, positions in index.items() for position in positions[:1000])
     return {
         "title": _clean_display_text(row.get("display_name") or row.get("title")), "work_id": row.get("id"),
         "doi": row.get("doi"), "publication_year": row.get("publication_year"),
         "citation_count": row.get("cited_by_count"), "kind": kind, "source": "OpenAlex live",
         "abstract": _clean_display_text(" ".join(word for _, word in ordered))[:1600],
+        "field": (topic.get("field") or {}).get("display_name"),
+        "topic": topic.get("display_name"),
     }
 
 
@@ -84,7 +87,7 @@ def crossref_record(row):
 def live_literature(title, dois):
     statuses = {}
     found, references = [], []
-    fields = "id,doi,display_name,publication_year,cited_by_count,abstract_inverted_index"
+    fields = "id,doi,display_name,publication_year,cited_by_count,abstract_inverted_index,primary_topic"
     headers = {"User-Agent": f"SciGraph manuscript review (mailto:{settings.OPENALEX_POLITE_EMAIL})"}
     if settings.OPENALEX_API_KEY:
         headers["Authorization"] = f"Bearer {settings.OPENALEX_API_KEY}"

@@ -18,9 +18,10 @@ async function loadViewTemplates() {
     try {
         const responses = await Promise.all(
             viewList.map(async (v) => {
-                let res = await fetch(`/views/${v}?v=workspace1`);
+                const version = v === 'manuscript.html' ? 'workspace2' : 'workspace1';
+                let res = await fetch(`/views/${v}?v=${version}`);
                 if (!res.ok) {
-                    res = await fetch(`/static/views/${v}?v=workspace1`);
+                    res = await fetch(`/static/views/${v}?v=${version}`);
                 }
                 if (!res.ok) throw new Error(`HTTP ${res.status} fetching view ${v}`);
                 return res.text();

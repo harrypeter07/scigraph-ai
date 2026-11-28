@@ -19,13 +19,13 @@
             <label class="ms-title-label" for="manuscriptTitle">Manuscript title <span>Optional</span></label>
             <input id="manuscriptTitle" class="ms-title-input" maxlength="240" type="text" placeholder="Enter the title for a more precise literature search">
             <div class="ms-options">
-                <details class="ms-settings">
+                <details id="manuscriptSettings" class="ms-settings" open>
                     <summary>Review settings</summary>
-                    <label for="manuscriptMode"><strong>Review depth</strong></label>
+                    <label for="manuscriptMode"><strong>Analysis method</strong></label>
                     <select id="manuscriptMode" class="ms-title-input" aria-describedby="manuscriptModeHelp">
-                        <option value="current">Quick review</option>
-                        <option value="hybrid">In-depth review (recommended)</option>
-                        <option value="llm">Manuscript critique</option>
+                        <option value="current">Trained model only · Quick review</option>
+                        <option value="hybrid">LLM + trained model · Recommended</option>
+                        <option value="llm">LLM only · Manuscript critique</option>
                     </select>
                     <small id="manuscriptModeHelp"></small>
                     <label class="ms-literature-setting"><input id="manuscriptLive" type="checkbox" checked><span><strong>Search live literature</strong><small>Shares the title and bibliography DOIs with OpenAlex and Crossref.</small></span></label>

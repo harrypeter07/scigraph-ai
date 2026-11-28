@@ -14,19 +14,29 @@ function initializeManuscript() {
     const button = document.getElementById('manuscriptAnalyze');
     const status = document.getElementById('manuscriptStatus');
     const results = document.getElementById('manuscriptResults');
+    const settings = document.getElementById('manuscriptSettings');
     let file = null;
     let controller;
+    let lastReportMode;
 
     function saveMode() {
         modeHelp.textContent = manuscriptModes[mode.value];
         try { localStorage.setItem('scigraph-manuscript-mode', mode.value); } catch {}
+    }
+    function openSettings() {
+        settings.open = true;
+        settings.scrollIntoView({block: 'center'});
+        mode.focus({preventScroll: true});
     }
     try {
         const saved = localStorage.getItem('scigraph-manuscript-mode');
         if (Object.hasOwn(manuscriptModes, saved)) mode.value = saved;
     } catch {}
     saveMode();
-    mode.addEventListener('change', saveMode);
+    mode.addEventListener('change', () => {
+        saveMode();
+        if (lastReportMode) setStatus(mode.value === lastReportMode ? 'Report ready.' : 'Select Analyze manuscript to apply this method to your file.');
+    });
     cancel.addEventListener('click', () => controller?.abort());
 
     function setStatus(message, error = false) {
@@ -102,7 +112,8 @@ function initializeManuscript() {
                 }
                 setStatus(stages[event.stage] + (measured ? ` · ${event.completed} / ${event.total}` : '…'));
             });
-            renderManuscript(payload, results);
+            lastReportMode = payload.review_mode;
+            renderManuscript(payload, results, openSettings);
             setStatus('Report ready.');
         } catch (error) {
             setStatus(error.name === 'AbortError' ? 'Review canceled.' : (error.message || 'The manuscript could not be reviewed.'), error.name !== 'AbortError');
@@ -115,9 +126,9 @@ function initializeManuscript() {
     });
 }
 const manuscriptModes = {
-    current: 'Get a focused review of extracted text and available literature. Manuscript pages stay on the SciGraph server.',
-    hybrid: 'Get page observations, revision priorities, and citation context. Sends manuscript content to Google for assessment.',
-    llm: 'Focus on the manuscript’s reasoning and writing. Sends manuscript content to Google for assessment.'
+    current: 'Checks extracted text for specific issues and runs the citation forecast when there is enough evidence. Manuscript pages stay on the SciGraph server.',
+    hybrid: 'Combines a page-by-page critique with the trained citation forecast. Manuscript content is sent to an external LLM service for review.',
+    llm: 'Reviews the draft’s reasoning and writing without running the citation model. Manuscript content is sent to an external LLM service for review.'
 };
 
 

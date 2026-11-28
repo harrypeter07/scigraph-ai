@@ -110,7 +110,6 @@ def test_sparse_author_metadata_cannot_change_live_predictions():
 def test_gemini_cannot_replace_statistical_probabilities(monkeypatch):
     import ml.gemini_service as module
     service = module.GeminiService()
-    monkeypatch.setattr(module, "HAS_GENAI", True)
     service._keys = ["test-placeholder"]
     monkeypatch.setattr(service, "_generate_with_retry", lambda *a, **k:
                         '{"predicted_tier":"High","gemini_reasoning":"An uncertain forecast."}')

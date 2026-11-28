@@ -4,6 +4,7 @@ import base64
 import json
 import logging
 import re
+from collections import Counter
 from datetime import date
 from pathlib import PureWindowsPath
 from typing import Literal
@@ -19,7 +20,7 @@ from api.manuscript_pdf import build_report
 from ml.manuscript_document import (
     MAX_UPLOAD, STRENGTH_CHECKS, explicit_findings, extract_document, extract_identity, local_review,
 )
-from ml.manuscript_graph import doi_key, manuscript_graph
+from ml.manuscript_graph import CITATION_TIERS, doi_key, manuscript_graph
 from ml.manuscript_literature import is_title_relevant, live_literature, merge_literature
 from ml.manuscript_review import grounded_review
 
@@ -53,6 +54,21 @@ def locate_findings(findings, units):
     return findings
 
 
+def field_context(graph, literature):
+    if graph.get("field"):
+        return {"field": graph["field"], "topic": graph.get("topic"), "basis": "Matched papers in the OpenAlex snapshot"}
+    related = [row for row in literature if row["kind"] == "Related work" and row.get("field")]
+    fields = Counter(row["field"] for row in related)
+    if fields:
+        field, count = fields.most_common(1)[0]
+        if count >= 2 and count * 2 > len(related):
+            matches = [row for row in related if row["field"] == field]
+            topics = Counter(row["topic"] for row in matches if row.get("topic"))
+            topic = next((name for name, total in topics.items() if total >= 2 and total * 2 > len(matches)), None)
+            return {"field": field, "topic": topic, "basis": f"{count} related OpenAlex works share this field"}
+    return {"field": None, "topic": None, "basis": None}
+
+
 def analyze_document(data, filename, title, live, gemini=False, *, mode=None, progress=None):
     llm_provider = "LLM" if mode else "Gemini"
     mode = mode or ("hybrid" if gemini else "current")
@@ -78,6 +94,7 @@ def analyze_document(data, filename, title, live, gemini=False, *, mode=None, pr
     forecast = {"status": "unavailable", "summary": "The citation outlook is temporarily unavailable."}
     local_refs, local_related = [], []
     providers = {}
+    index = None
     if mode != "llm":
         progress("graph", None, None)
         try:
@@ -90,7 +107,7 @@ def analyze_document(data, filename, title, live, gemini=False, *, mode=None, pr
             logger.warning("Manuscript model unavailable: %s", type(exc).__name__)
             providers["Corpus and model"] = "Unavailable"
     else:
-        forecast = {"status": "off"}
+        forecast = {"status": "off", "summary": "This review focused on the manuscript. A citation estimate was not requested."}
     live_refs, live_related = [], []
     if live:
         progress("literature", None, None)
@@ -101,6 +118,12 @@ def analyze_document(data, filename, title, live, gemini=False, *, mode=None, pr
     literature = merge_literature(title, [
         *live_refs, *local_refs, *live_related, *local_related,
     ], dois)[:40]
+    context = field_context(graph, literature)
+    forecast.update(
+        context=context,
+        tiers=CITATION_TIERS,
+        reference_cohort=index.reference_cohort(context["field"], today.year) if index and context["field"] else None,
+    )
     synthesis = None
     if mode != "current":
         status, synthesis = grounded_review(units, pages, literature, reader, progress)

@@ -43,10 +43,16 @@ def test_pdf_upload_reports_every_page_and_generates_download():
     assert report["forecast"]["evaluation"]["test_year"] == 2020
     assert report["forecast"]["model"] == "Title-only neural baseline"
     assert sum(report["forecast"]["probabilities"].values()) == pytest.approx(1)
+    assert report["forecast"]["context"]["field"]
+    cohort = report["forecast"]["reference_cohort"]
+    assert cohort["middle_min"] < cohort["top_min"] and cohort["papers"] > 0
+    assert cohort["year"] + 5 < int(report["created_at"][:4])
     pages = PdfReader(BytesIO(base64.b64decode(report["pdf_base64"]))).pages
     text = "\n".join(page.extract_text() for page in pages)
     assert "Page and section coverage" in text and "Page 2" in text
-    assert "Citation outlook" in text and "Publication acceptance is outside this estimate." in text
+    flattened = " ".join(text.split())
+    assert "Citation outlook" in flattened and "Publication acceptance is outside this estimate." in flattened
+    assert "Research field:" in flattened and "90th percentile and above" in flattened
     assert "Revision checklist" not in text
 
 
@@ -196,3 +202,26 @@ def test_unrelated_graph_matches_do_not_support_an_outlook():
     assert graph["topic"] is None
     assert graph["topic_neighbors"] == []
     assert forecast["status"] == "insufficient_evidence"
+    assert "probabilities" not in forecast
+
+
+def test_review_modes_control_llm_calls_and_citation_forecasting(monkeypatch):
+    calls = []
+
+    def review(*args):
+        calls.append(True)
+        return "Unavailable", None
+
+    monkeypatch.setattr("api.routers.manuscript.grounded_review", review)
+    client = TestClient(app)
+    for mode, count, forecast_status in (("current", 0, "experimental"), ("hybrid", 1, "experimental"),
+                                          ("llm", 2, "off")):
+        response = client.post(f"/api/v1/manuscripts/analyze?mode={mode}", content=make_pdf(),
+                               headers={"X-Filename": "draft.pdf"})
+        assert response.status_code == 200
+        report = response.json()
+        assert report["review_mode"] == mode
+        assert len(calls) == count
+        assert report["forecast"]["status"] == forecast_status
+        assert set(report["forecast"]["tiers"]) == {"Lower", "Middle", "Top"}
+        assert ("probabilities" in report["forecast"]) == (forecast_status == "experimental")

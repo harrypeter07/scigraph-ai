@@ -108,7 +108,14 @@ class ManuscriptGraph:
                                   if relevance_check(title, self.rows[index]["title"])]
         top = [int(i) for i in np.argsort(-similarities, kind="stable")[:8] if similarities[i] >= 0.12]
         report = self.bundle["evaluation"]
-        forecast = {"status": "insufficient_evidence", "evaluation": report}
+        forecast = {
+            "status": "insufficient_evidence",
+            "evaluation": report,
+            "summary": (
+                "The title or bibliography did not provide enough comparable evidence for an estimate."
+                if title else "Enter the manuscript title to check for comparable published work."
+            ),
+        }
         graph_ran = bool(vector.nnz >= 3 and (refs or grounded_neighbors))
         if graph_ran:
             features = self._features_at(year)
@@ -124,6 +131,8 @@ class ManuscriptGraph:
                 status="experimental", tier=max(primary, key=primary.get), probabilities=primary,
                 model="Heterogeneous GraphSAGE" if report["selected"] == "heterogeneous_graph" else "Title-only neural baseline",
                 year=year,
+                summary="Estimated citation impact over five years relative to published papers in sampled topic and year groups. "
+                        "Accuracy for unpublished drafts is unknown. Publication acceptance is outside this estimate.",
             )
             forecast["graph_probabilities"] = variants["heterogeneous_graph"]
         graph_nodes = {}

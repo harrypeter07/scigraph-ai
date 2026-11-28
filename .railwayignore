@@ -1,6 +1,6 @@
 .git
 .env
-.env.local
+.env.*
 .venv
 venv
 __pycache__
@@ -11,7 +11,12 @@ data/dense
 *.npy
 *.log
 legacy_archive
+deliverables
+output
+scratch
+tmp
 reports/screenshots
 .cursor
 agent-transcripts
 scigraph_project.zip
+!data/reference/train_feature_means.npy

@@ -39,26 +39,29 @@ function msPercent(value) {
 }
 
 function msPageState(page) {
-    if (page.status.endsWith('excerpt verified') || page.status.endsWith('visual review')) return 'Detailed observations';
+    if (page.status.endsWith('visual review')) return 'Visual observations';
+    if (page.status.endsWith('excerpt verified')) return 'Detailed observations';
     if (page.words > 0) return 'Text available';
     return 'Needs a readable copy';
 }
 
+function msPassage(finding, withContext = false) {
+    const passage = msElement('blockquote', null, 'ms-report-quote');
+    const context = withContext ? finding.context : null;
+    passage.append(context?.before || '', msElement('mark', finding.quote), context?.after || '');
+    return passage;
+}
+
 function renderManuscriptOverview(report, openPage, openSource) {
     const content = msElement('div', null, 'ms-result-stack');
-    if (report.limitations?.length) {
-        const notice = msElement('aside', null, 'ms-report-notice');
-        notice.append(msElement('strong', 'Coverage to keep in mind'));
-        for (const text of report.limitations) notice.append(msElement('p', text));
-        content.append(notice);
-    }
     if (report.synthesis?.overview) {
         const summary = msSection('Assessment');
         summary.append(msElement('p', report.synthesis.overview, 'ms-assessment'));
         content.append(summary);
     }
     for (const [title, findings] of [
-        ['Priority revisions', report.synthesis?.priorities], ['Strengths to preserve', report.synthesis?.strengths]
+        ['What needs attention', report.findings ?? report.synthesis?.priorities],
+        ['Strengths to preserve', report.strengths ?? report.synthesis?.strengths]
     ]) {
         if (!findings?.length) continue;
         const section = msSection(title);
@@ -66,7 +69,7 @@ function renderManuscriptOverview(report, openPage, openSource) {
         for (const finding of findings) {
             const card = msElement('article', null, 'ms-finding-card');
             const page = report.pages.find(item => item.number === finding.unit);
-            if (page) card.append(msButton(page.label, () => openPage(page.number), 'ms-page-chip'));
+            if (page) card.append(msButton(page.label, () => openPage(page.number, finding), 'ms-page-chip'));
             card.append(msElement('p', finding.finding, 'ms-finding-text'));
             if (finding.action) {
                 const action = msElement('div', null, 'ms-next-step');
@@ -74,11 +77,11 @@ function renderManuscriptOverview(report, openPage, openSource) {
                 card.append(action);
             }
             if (finding.quote) {
-                const evidence = msDisclosure('Read supporting passage');
-                evidence.append(msElement('blockquote', finding.quote, 'ms-report-quote'));
-                card.append(evidence);
+                card.append(msPassage(finding));
+            } else if (page?.status.endsWith('visual review')) {
+                card.append(msElement('p', 'Observation from the page image.', 'ms-subtext'));
             }
-            if (finding.literature_ids.length) {
+            if (finding.literature_ids?.length) {
                 const refs = msElement('div', null, 'ms-source-chips');
                 for (const id of finding.literature_ids) refs.append(msButton(`Source ${id}`, () => openSource(id)));
                 card.append(refs);
@@ -88,44 +91,24 @@ function renderManuscriptOverview(report, openPage, openSource) {
         section.append(cards);
         content.append(section);
     }
-    if (report.rubric.length) {
-        const section = msSection('Revision checklist', 'Use these prompts to verify that the manuscript addresses each area.');
-        const checklist = msElement('div', null, 'ms-checklist');
-        for (const item of report.rubric) {
-            const detail = msDisclosure(item.area);
-            const page = report.pages.find(row => row.number === item.unit);
-            detail.append(msElement('p', item.action));
-            if (page) detail.append(msButton(`View evidence on ${page.label}`, () => openPage(page.number)));
-            if (item.quote) detail.append(msElement('blockquote', item.quote, 'ms-report-quote'));
-            if (!page) detail.append(msElement('p', 'Check whether the draft addresses this area.'));
-            checklist.append(detail);
-        }
-        section.append(checklist);
+    if (!(report.findings ?? report.synthesis?.priorities)?.length) {
+        const section = msSection('What needs attention', 'No specific revisions were identified in the material reviewed.');
+        section.append(msButton('Read page evidence', () => openPage(report.pages[0]?.number)));
         content.append(section);
     }
-    if (!report.synthesis) {
-        const observations = report.pages.filter(page => page.revision).slice(0, 3);
-        const section = msSection('Page observations', 'Open a page to read its observations and supporting text.');
-        if (observations.length) {
-            const cards = msElement('div', null, 'ms-finding-grid');
-            for (const page of observations) {
-                const card = msElement('article', null, 'ms-finding-card');
-                card.append(msButton(page.label, () => openPage(page.number), 'ms-page-chip'),
-                    msElement('p', page.revision));
-                cards.append(card);
-            }
-            section.append(cards);
-        } else {
-            section.append(msButton('Open page evidence', () => openPage(report.pages[0]?.number)));
-        }
-        content.append(section);
+    if (report.forecast.status !== 'off') content.append(renderCitationOutlook(report));
+    if (report.limitations?.length) {
+        const notice = msElement('aside', null, 'ms-report-notice');
+        notice.append(msElement('strong', 'Review coverage'));
+        for (const text of report.limitations) notice.append(msElement('p', text));
+        content.append(notice);
     }
     return content;
 }
 
 function createManuscriptPages(report, openMap) {
     const title = report.unit_type === 'page' ? 'Page evidence' : 'Section evidence';
-    const section = msSection(title, 'Select a number to see the text, observations, and suggested revision.');
+    const section = msSection(title);
     const navigator = msElement('div', null, 'ms-page-numbers');
     navigator.setAttribute('role', 'group');
     navigator.setAttribute('aria-label', title);
@@ -134,18 +117,33 @@ function createManuscriptPages(report, openMap) {
     reading.tabIndex = -1;
     reading.setAttribute('aria-live', 'polite');
     const buttons = new Map();
+    const reportFindings = [...(report.findings || []), ...(report.strengths || [])];
 
-    function select(number, focus = false) {
+    function select(number, focus = false, selectedFinding = null) {
         const page = report.pages.find(item => item.number === number);
         if (!page) return;
         for (const [key, button] of buttons) button.setAttribute('aria-pressed', String(key === number));
         reading.replaceChildren(msElement('h4', page.label),
             msElement('p', `${msPageState(page)} · ${page.words.toLocaleString()} words`, 'ms-subtext'));
-        if (page.summary && (page.words > 0 || page.status.endsWith('visual review'))) {
+        const findings = reportFindings.filter(item => item.unit === number);
+        const passages = selectedFinding ? [selectedFinding, ...findings.filter(item => item !== selectedFinding)] : findings;
+        for (const finding of passages) {
+            const evidence = msElement('section', null, 'ms-page-passage');
+            evidence.append(msElement('h5', finding.finding));
+            if (finding.quote) evidence.append(msPassage(finding, true));
+            if (finding.action) evidence.append(msElement('p', finding.action));
+            reading.append(evidence);
+        }
+        if (page.summary && (page.words > 0 || page.status.endsWith('visual review'))
+            && !passages.some(finding => finding.finding === page.summary)) {
             reading.append(msElement('p', page.summary));
         }
-        if (page.excerpt) reading.append(msElement('blockquote', page.excerpt, 'ms-report-quote'));
-        if (page.revision) {
+        if (page.excerpt && !passages.some(finding => finding.quote === page.excerpt)) {
+            const excerpt = msDisclosure(page.status.endsWith('excerpt verified') ? 'Another excerpt from this page' : 'Opening text');
+            excerpt.append(msElement('blockquote', page.excerpt, 'ms-report-quote'));
+            reading.append(excerpt);
+        }
+        if (page.revision && !passages.some(finding => finding.action === page.revision)) {
             const action = msElement('div', null, 'ms-next-step');
             action.append(msElement('strong', 'Suggested revision'), msElement('p', page.revision));
             reading.append(action);
@@ -164,11 +162,23 @@ function createManuscriptPages(report, openMap) {
         const button = msButton(String(page.number), () => select(page.number), 'ms-page-number');
         button.setAttribute('aria-label', page.label);
         button.setAttribute('aria-controls', reading.id);
-        button.classList.toggle('has-observations', msPageState(page) === 'Detailed observations');
+        button.classList.toggle('has-observations', /(?:excerpt verified|visual review)$/.test(page.status)
+            || reportFindings.some(item => item.unit === page.number));
         buttons.set(page.number, button);
         navigator.append(button);
     }
     section.append(navigator, reading);
+    if (report.rubric.length) {
+        const checklist = msDisclosure('Optional writing checklist');
+        const items = msElement('ul', null, 'ms-writing-checklist');
+        for (const item of report.rubric) {
+            const row = msElement('li');
+            row.append(msElement('strong', item.area), msElement('p', item.action));
+            items.append(row);
+        }
+        checklist.append(items);
+        section.append(checklist);
+    }
     select(report.pages[0]?.number);
     return {section, select};
 }
@@ -254,13 +264,18 @@ function renderManuscriptMap(report, openPage, openSource) {
 
 function renderCitationOutlook(report) {
     const estimate = report.forecast;
-    const details = msDisclosure('Citation outlook');
+    const section = msSection('Citation outlook');
+    const card = msElement('div', null, 'ms-citation-card');
+    section.append(card);
     if (estimate.status !== 'experimental') {
-        details.append(msElement('p', 'The draft has too little comparable citation evidence for an outlook.'));
-        return details;
+        card.append(msElement('strong', 'No estimate available'),
+            msElement('p', estimate.summary || 'There was not enough comparable citation evidence for an estimate.'));
+        return section;
     }
-    details.append(msElement('strong', `${estimate.tier} citation tier`),
-        msElement('p', 'Experimental comparison with sampled publication cohorts. New-draft accuracy is unmeasured.'));
+    card.append(msElement('strong', `${estimate.tier} estimated citation tier`, 'ms-citation-tier'),
+        msElement('p', estimate.summary, 'ms-subtext'));
+    if (report.graph.topic) card.append(msElement('p', `Research topic: ${report.graph.topic}`));
+    const details = msDisclosure('Tier probabilities and research graph comparison');
     const variants = [['Draft outlook', estimate.probabilities], ['Graph comparison', estimate.graph_probabilities]];
     for (const [name, values] of variants) {
         if (!values) continue;
@@ -277,7 +292,8 @@ function renderCitationOutlook(report) {
         }
         details.append(group);
     }
-    return details;
+    card.append(details);
+    return section;
 }
 
 function renderManuscript(report, results) {
@@ -300,7 +316,7 @@ function renderManuscript(report, results) {
     const counts = msElement('dl', null, 'ms-report-counts');
     for (const [label, value] of [
         [report.unit_type === 'page' ? 'Pages in draft' : 'Sections in draft', report.coverage.total],
-        ['Priority revisions', report.synthesis?.priorities.length ?? '—'],
+        ['Revision findings', (report.findings ?? report.synthesis?.priorities)?.length ?? 0],
         ['Bibliography matches', `${report.bibliography.doi_records_shown}/${report.bibliography.dois_detected}`],
         ['Literature records', report.literature.length]
     ]) {
@@ -325,10 +341,10 @@ function renderManuscript(report, results) {
         show('map', true);
         tabs.scrollIntoView({block: 'start'});
     });
-    function openPage(number) {
+    function openPage(number, finding = null) {
         show('pages');
-        pages.select(number, true);
-        tabs.scrollIntoView({block: 'start'});
+        pages.select(number, true, finding);
+        document.getElementById('manuscriptPageReading')?.scrollIntoView({block: 'start'});
     }
     function openSource(id) {
         show('sources');
@@ -337,7 +353,6 @@ function renderManuscript(report, results) {
         card?.scrollIntoView({block: 'nearest'});
     }
     const sources = renderManuscriptSources(report, openPage);
-    if (report.forecast.status !== 'off') sources.append(renderCitationOutlook(report));
     if (report.research_notes?.length) {
         const notes = msDisclosure('How to interpret the evidence');
         for (const text of report.research_notes) notes.append(msElement('p', text));

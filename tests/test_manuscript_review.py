@@ -45,7 +45,33 @@ def test_pdf_upload_reports_every_page_and_generates_download():
     assert sum(report["forecast"]["probabilities"].values()) == pytest.approx(1)
     pages = PdfReader(BytesIO(base64.b64decode(report["pdf_base64"]))).pages
     text = "\n".join(page.extract_text() for page in pages)
-    assert "Revision checklist" in text and "Page 2" in text
+    assert "Page and section coverage" in text and "Page 2" in text
+    assert "Citation outlook" in text and "Publication acceptance is outside this estimate." in text
+    assert "Revision checklist" not in text
+
+
+def test_revision_contains_the_highlighted_passage_and_links_to_its_pdf_page():
+    document = BytesIO()
+    pdf = Canvas(document)
+    pdf.drawString(50, 720, "Research design for citation forecasting")
+    pdf.showPage()
+    pdf.drawString(50, 720, "We compared several versions of the classifier.")
+    pdf.drawString(50, 690, "We use the 18 test cases to adjust the probability threshold.")
+    pdf.drawString(50, 660, "The final score is reported for the same cases.")
+    pdf.showPage()
+    pdf.save()
+    response = TestClient(app).post("/api/v1/manuscripts/analyze", content=document.getvalue(),
+                                    headers={"X-Filename": "revision.pdf"})
+    assert response.status_code == 200
+    report = response.json()
+    finding = next(item for item in report["findings"] if "decision threshold" in item["finding"])
+    assert finding["unit"] == 2
+    assert finding["quote"] == "We use the 18 test cases to adjust the probability threshold."
+    assert "versions of the classifier." in finding["context"]["before"]
+    assert "reported for the same cases." in finding["context"]["after"]
+    export = PdfReader(BytesIO(base64.b64decode(report["pdf_base64"])))
+    assert any(annotation.get_object().get("/Dest") is not None
+               for page in export.pages for annotation in page.get("/Annots", []))
 
 
 def test_word_headings_preserve_section_boundaries_and_doi_locations():

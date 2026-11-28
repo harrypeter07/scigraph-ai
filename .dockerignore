@@ -1,7 +1,7 @@
 .git
 .gitignore
 .env
-.env.local
+.env.*
 **/.venv
 **/venv
 **/__pycache__
@@ -30,8 +30,13 @@ agent-transcripts
 
 # Legacy / generated bulk
 legacy_archive
+deliverables
+output
+scratch
+tmp
 reports/screenshots
 reports/full_codebase_bundle.txt
 ALL_RESPONSIBLE_CODE.txt
 ALL_CODEBASE_FILES.txt
 scigraph_project.zip
+!data/reference/train_feature_means.npy

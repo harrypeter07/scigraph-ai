@@ -73,69 +73,69 @@ def build_report(report):
         paragraph(f"{report['filename']}  |  {report['created_at']}", note),
     ])
     coverage = report["coverage"]
-    synthesis = report["synthesis"]
+    synthesis = report["synthesis"] or {}
+    findings = report.get("findings", synthesis.get("priorities", []))
     bibliography = report["bibliography"]
     counts = [
         (f"{report['unit_type'].capitalize()}s in draft", coverage["total"]),
-        ("Priority revisions", len(synthesis["priorities"]) if synthesis else "—"),
+        ("Revision findings", len(findings)),
         ("Bibliography matches", f"{bibliography['doi_records_shown']}/{bibliography['dois_detected']}"),
         ("Literature records", len(report["literature"])),
     ]
     story.append(grid([[paragraph(label, note), paragraph(value, tag)] for label, value in counts], columns=4))
     story.append(Spacer(1, 12))
-    if report.get("limitations"):
-        story.append(card([paragraph("Coverage to keep in mind", tag),
-                           *(paragraph(warning, note) for warning in report["limitations"])]))
     estimate = report["forecast"]
     if estimate["status"] == "experimental":
-        forecast_title = f"{estimate['tier']} citation tier"
-        probabilities = "  /  ".join(f"{label} {value:.0%}" for label, value in estimate["probabilities"].items())
-        details = probabilities
+        forecast_title = f"{estimate['tier']} estimated citation tier"
+        probabilities = "  /  ".join(f"{label} {value:.1%}" for label, value in estimate["probabilities"].items())
     else:
-        forecast_title = "Citation estimate unavailable"
-        details = "The manuscript has insufficient comparable model evidence."
-    if synthesis:
-        if synthesis["overview"]:
-            heading("Manuscript assessment")
-            story.append(paragraph(synthesis["overview"]))
-        for name in ("priorities", "strengths"):
-            if not synthesis[name]:
-                continue
-            heading("Strengths to preserve" if name == "strengths" else "Priority revisions")
-            cells = []
-            for finding in synthesis[name]:
-                label = report["pages"][finding["unit"] - 1]["label"]
-                refs = ", ".join(finding["literature_ids"])
-                cells.append([
-                    paragraph(label, tag),
-                    paragraph(finding["finding"]),
-                    *([paragraph("Next step", tag), paragraph(finding["action"], note)] if finding["action"] else []),
-                    paragraph("Evidence: " + finding["quote"] + (f" | Sources {refs}" if refs else ""), note),
-                ])
-            if name == "priorities" and len(cells) > 1:
-                story.extend([grid(cells[:1], columns=1), Spacer(1, 8), grid(cells[1:])])
-            else:
-                story.append(grid(cells))
-    if report["rubric"]:
-        heading("Revision checklist")
-    checklist = []
-    for item in report["rubric"]:
-        label = report["pages"][item["unit"] - 1]["label"] if item["unit"] else "No matching phrase detected"
-        checklist.append([
-            paragraph(f"{item['area']} · {item['status']}", tag),
-            paragraph(f"{label} · {item['quote']}" if item["quote"] else label, note),
-            paragraph(item["action"]),
-        ])
-    if checklist:
-        story.append(grid(checklist))
+        forecast_title = "No estimate available"
+    if synthesis.get("overview"):
+        heading("Manuscript assessment")
+        story.append(paragraph(synthesis["overview"]))
+    if not findings:
+        heading("What needs attention")
+        story.append(paragraph("No specific revisions were identified in the material reviewed.", note))
+    strengths = report.get("strengths", synthesis.get("strengths", []))
+    for title_text, items in (("What needs attention", findings), ("Strengths to preserve", strengths)):
+        if not items:
+            continue
+        heading(title_text)
+        cells = []
+        for finding in items:
+            unit = finding["unit"]
+            page = report["pages"][unit - 1]
+            refs = ", ".join(finding["literature_ids"])
+            items = [
+                Paragraph(f'<link href="#unit-{unit}" color="#21674F">{escape(page["label"])}</link>', tag),
+                paragraph(finding["finding"]),
+                *([paragraph("Next step", tag), paragraph(finding["action"], note)] if finding["action"] else []),
+            ]
+            if finding["quote"]:
+                items.append(Paragraph(f'<span backColor="#F7EABD">{escape(finding["quote"])}</span>', note))
+            elif page["status"].endswith("visual review"):
+                items.append(paragraph("Observation from the page image.", note))
+            if refs:
+                items.append(paragraph(f"Literature sources {refs}", note))
+            cells.append(items)
+        if items is findings and len(cells) > 1:
+            story.extend([grid(cells[:1], columns=1), Spacer(1, 8), grid(cells[1:])])
+        else:
+            story.append(grid(cells))
     if estimate["status"] != "off":
+        heading("Citation outlook")
         story.append(card([
-            paragraph(forecast_title, tag), paragraph(details),
-            paragraph("Experimental five-year citation estimate for comparable papers.", note),
+            paragraph(forecast_title, tag), paragraph(estimate["summary"], note),
+            *([paragraph(f"Research topic: {report['graph']['topic']}", note)] if report["graph"].get("topic") else []),
+            *([paragraph(f"Tier probabilities: {probabilities}", note)] if estimate["status"] == "experimental" else []),
             *([paragraph("Graph comparison: " + " / ".join(
                 f"{label} {value:.1%}" for label, value in estimate["graph_probabilities"].items()), note)]
                 if estimate.get("graph_probabilities") else []),
         ]))
+    if report.get("limitations"):
+        story.append(Spacer(1, 8))
+        story.append(card([paragraph("Review coverage", tag),
+                           *(paragraph(warning, note) for warning in report["limitations"])]))
     neighbors = report["graph"].get("neighbors", [])
     if neighbors:
         heading("Indexed research connections")
@@ -170,10 +170,12 @@ def build_report(report):
     for page in report["pages"]:
         reviewed = page["status"].endswith(("excerpt verified", "visual review"))
         status = "Detailed observations" if reviewed else "Text available" if page["words"] else "Needs a readable copy"
-        items = [paragraph(f"{page['label']} · {status}", tag)]
+        if page["status"].endswith("visual review"):
+            status = "Visual observations"
+        items = [Paragraph(f'<a name="unit-{page["number"]}"/>{escape(page["label"])} · {status}', tag)]
         if page["summary"] and (page["words"] or reviewed):
             items.append(paragraph(page["summary"]))
-        if page["excerpt"]:
+        if reviewed and page["excerpt"]:
             items.append(paragraph(page["excerpt"], note))
         if page["revision"]:
             items.append(paragraph(page["revision"]))

@@ -3,6 +3,7 @@
 import base64
 import json
 import logging
+import re
 from datetime import date
 from pathlib import PureWindowsPath
 from typing import Literal
@@ -15,7 +16,9 @@ from pypdf.errors import PdfReadError
 from starlette.concurrency import run_in_threadpool
 
 from api.manuscript_pdf import build_report
-from ml.manuscript_document import MAX_UPLOAD, extract_document, extract_identity, local_review
+from ml.manuscript_document import (
+    MAX_UPLOAD, STRENGTH_CHECKS, explicit_findings, extract_document, extract_identity, local_review,
+)
 from ml.manuscript_graph import doi_key, manuscript_graph
 from ml.manuscript_literature import is_title_relevant, live_literature, merge_literature
 from ml.manuscript_review import grounded_review
@@ -26,6 +29,28 @@ capacity = anyio.CapacityLimiter(3)
 
 
 ReviewMode = Literal["current", "llm", "hybrid"]
+
+
+def locate_findings(findings, units):
+    """Keep quotes sourced from the indicated unit and attach nearby manuscript text."""
+    for finding in findings:
+        quote = " ".join(finding["quote"].split())
+        if not quote:
+            continue
+        text = " ".join(units[finding["unit"] - 1]["text"].split())
+        match = re.search(re.escape(quote), text, re.IGNORECASE)
+        if not match:
+            finding["quote"] = ""
+            continue
+        start, end = match.span()
+        before = text[max(0, start - 100):start]
+        after = text[end:end + 100]
+        if start > 100:
+            before = "… " + before.partition(" ")[2]
+        if end + 100 < len(text):
+            after = after.rpartition(" ")[0] + " …"
+        finding.update(quote=match.group(), context={"before": before, "after": after})
+    return findings
 
 
 def analyze_document(data, filename, title, live, gemini=False, *, mode=None, progress=None):
@@ -50,7 +75,7 @@ def analyze_document(data, filename, title, live, gemini=False, *, mode=None, pr
     today = date.today()
     graph = {"topic": None, "topic_neighbors": [], "reference_neighbors": [],
              "inference_ran": False, "neighbors": []}
-    forecast = {"status": "insufficient_evidence"}
+    forecast = {"status": "unavailable", "summary": "The citation outlook is temporarily unavailable."}
     local_refs, local_related = [], []
     providers = {}
     if mode != "llm":
@@ -86,6 +111,17 @@ def analyze_document(data, filename, title, live, gemini=False, *, mode=None, pr
                 page["summary"] = "Detailed observations were unavailable for this page or section."
     else:
         providers[llm_provider] = "Off"
+    findings = (synthesis or {}).get("priorities") or (explicit_findings(units) if mode != "llm" else [])
+    strengths = (synthesis or {}).get("strengths") or (explicit_findings(units, STRENGTH_CHECKS) if mode != "llm" else [])
+    if not findings:
+        findings = [
+            {"unit": page["number"], "finding": page["summary"], "action": page["revision"],
+             "quote": page["excerpt"], "literature_ids": []}
+            for page in pages if page["summary"] and page["revision"]
+            and (page["excerpt"] or page["status"] == "LLM · visual review")
+        ][:4]
+    locate_findings(findings, units)
+    locate_findings(strengths, units)
     resolved_dois = {doi_key(row.get("doi")) for row in literature if row["kind"] == "Bibliography DOI"}
     for doi, number in dois.items():
         references = pages[number - 1].setdefault("references", {"detected": 0, "resolved": 0})
@@ -93,14 +129,8 @@ def analyze_document(data, filename, title, live, gemini=False, *, mode=None, pr
         references["resolved"] += int(doi in resolved_dois)
     text_count = sum(bool(unit["text"]) for unit in units)
     visual_count = sum(page["status"] == "LLM · visual review" for page in pages)
-    research_notes = [
-        "Citation tiers compare five-year citation impact within sampled primary-topic and publication-year cohorts. "
-        "Peer-review acceptance and scientific validity require independent assessment.",
-        "Citation counts on literature records reflect their source and retrieval date.",
-    ]
+    research_notes = ["Citation counts on literature records reflect their source and retrieval date."]
     limitations = []
-    if rubric:
-        research_notes.append("The checklist identifies passages to verify. A heading or phrase alone cannot establish research quality.")
     assessed = sum(page["status"].startswith("LLM ·") for page in pages)
     if mode != "current" and not synthesis:
         limitations.append("A document-wide assessment was unavailable. Use the page observations and evidence that are shown.")
@@ -134,7 +164,8 @@ def analyze_document(data, filename, title, live, gemini=False, *, mode=None, pr
             "references": [{"doi": doi, "unit": number} for doi, number in dois.items()],
         },
         "forecast": forecast, "graph": graph, "pages": pages, "rubric": rubric, "literature": literature,
-        "synthesis": synthesis, "providers": providers, "notes": notes,
+        "synthesis": synthesis, "findings": findings, "strengths": strengths,
+        "providers": providers, "notes": notes,
         "limitations": limitations, "research_notes": research_notes,
     }
     progress("export", None, None)

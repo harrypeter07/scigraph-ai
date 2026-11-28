@@ -115,7 +115,7 @@ function initializeManuscript() {
     });
 }
 const manuscriptModes = {
-    current: 'Get a quick checklist, extracted passages, and available literature. Manuscript pages stay on the SciGraph server.',
+    current: 'Get a focused review of extracted text and available literature. Manuscript pages stay on the SciGraph server.',
     hybrid: 'Get page observations, revision priorities, and citation context. Sends manuscript content to Google for assessment.',
     llm: 'Focus on the manuscript’s reasoning and writing. Sends manuscript content to Google for assessment.'
 };

@@ -43,6 +43,83 @@ AREAS = {
     ),
 }
 PATTERNS = {name: re.compile(pattern, re.I) for name, (pattern, _) in AREAS.items()}
+SENTENCE_BREAK = re.compile(r'(?<=[.!?])\s+(?=["“(]*[A-Z0-9])')
+
+# Each finding requires an explicit statement in the manuscript. Missing keywords
+# and hypothetical examples do not count as evidence.
+RESULT_CHECKS = (
+    (
+        r"\b(?:the|this) input (?:contains citations from the same years used in|overlaps) the target\b",
+        "Citations from the outcome window enter the model inputs.",
+        "Freeze every input at the forecast cutoff and rerun the comparison with later citations reserved for the outcome.",
+    ),
+    (
+        r"\b(?:we (?:use|used) the (?:\d+ )?test (?:cases|examples|records) to (?:adjust|select|tune) the (?:probability |decision )?threshold|"
+        r"we (?:selected|adjusted|tuned) the (?:probability |decision )?threshold after (?:reviewing|examining|seeing) the (?:\d+ )?test (?:cases|predictions|scores|labels))\b",
+        "The test data were used to choose the decision threshold.",
+        "Choose the threshold on a separate validation set. Evaluate it once on a later test set that played no part in tuning.",
+    ),
+    (
+        r"\b(?:the exact feature cutoff (?:was|were) not documented|"
+        r"citation features were collected from a metadata export on one date, but that date is not reported|"
+        r"we do not state whether each input feature stops at publication year plus two)\b",
+        "The draft leaves the citation feature cutoff unclear.",
+        "Report the snapshot date and the latest eligible year for each citation input. Rerun the forecast if any input includes later information.",
+    ),
+    (
+        r"\bwe (?:report|provide) no confidence intervals?\b",
+        "The draft reports no confidence interval for the comparison.",
+        "Report intervals for the test results and use a paired comparison when both models predict the same test records.",
+    ),
+)
+STRENGTH_CHECKS = (
+    (
+        r"\bthe (?:\d{4} )?test set (?:is|was) used once after (?:those choices|model settings) (?:are|were) frozen\b",
+        "The draft describes a final test kept separate from model selection.",
+        "",
+    ),
+)
+
+
+def readable_excerpt(text, limit=320):
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    sentences = list(SENTENCE_BREAK.finditer(text, 0, limit + 1))
+    if sentences:
+        return text[:sentences[-1].start()]
+    return text[:limit].rsplit(" ", 1)[0].rstrip() + "…"
+
+
+def explicit_findings(units, checks=RESULT_CHECKS):
+    passages = []
+    for unit in units:
+        lines = []
+        for line in unit["text"].splitlines():
+            if REFERENCE_HEADING.fullmatch(line.strip()):
+                break
+            lines.append(line)
+        passages.extend((unit["number"], sentence)
+                        for sentence in SENTENCE_BREAK.split(" ".join(" ".join(lines).split()))
+                        if sentence)
+    findings = []
+    for pattern, finding, action in checks:
+        for number, passage in passages:
+            match = re.search(pattern, passage, re.I)
+            if not match:
+                continue
+            # Statements in an example, proposed protocol, or conditional are
+            # too weak to present as findings from this manuscript.
+            prefix = passage[:match.start()]
+            if re.search(r"\b(?:if|suppose|would|could|hypothetically|for example)\b", prefix, re.I):
+                continue
+            excerpt = passage if len(passage) <= 420 else readable_excerpt(passage, 420)
+            if match.group().casefold() not in excerpt.casefold():
+                continue
+            findings.append({"unit": number, "finding": finding, "action": action,
+                             "quote": excerpt, "literature_ids": []})
+            break
+    return findings
 
 
 def clean_text(text):
@@ -161,21 +238,18 @@ def local_review(units):
     pages = []
     for unit in units:
         text = unit["text"]
-        matches = []
         for area, pattern in PATTERNS.items():
             match = pattern.search(text)
             if not match:
                 continue
-            excerpt = " ".join(text[max(0, match.start() - 38):match.end() + 132].split())
-            matches.append(area)
+            sentence_start = max(text.rfind("\n", 0, match.start()), text.rfind(". ", 0, match.start()))
+            excerpt = readable_excerpt(text[sentence_start + 1:], 230)
             findings.setdefault(area, (unit["number"], excerpt))
-        opening = " ".join(text.split())[:230]
+        opening = readable_excerpt(text, 260)
         pages.append({
             "number": unit["number"], "label": unit["label"], "words": len(text.split()),
             "status": "Text extracted" if text else "No selectable text",
-            "summary": "Signals found: " + ", ".join(matches) if matches else (
-                "No heading or phrase matched the review rubric." if text else "A visual review is needed for this page."
-            ),
+            "summary": "" if text else "A readable copy is needed for this page or section.",
             "excerpt": opening,
             "revision": "",
         })

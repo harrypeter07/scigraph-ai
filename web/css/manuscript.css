@@ -129,7 +129,17 @@
 .ms-sheet-details summary { color: var(--paper-accent); cursor: pointer; font-weight: 650; font-size: .83rem; }
 .ms-sheet-details[open] > :not(summary) { margin-top: .5rem; }
 .ms-sheet-section > .ms-sheet-details { margin-top: .8rem; }
+.ms-writing-checklist { padding-inline-start: 1.2rem; }
+.ms-writing-checklist li + li { margin-top: .65rem; }
 .ms-report-quote { border-left: .17rem solid #77a88e; padding-left: .7rem; color: var(--paper-muted); margin-block: .4rem; }
+.ms-report-quote mark { color: #342b15; background: #f7eabd; box-decoration-break: clone; border-radius: .13rem; }
+.ms-reading-card { scroll-margin-top: calc(var(--header-height) + 1rem); }
+.ms-page-passage { padding: .75rem; border: 1px solid var(--paper-border); border-radius: 8px; }
+.ms-page-passage h5 { font: inherit; font-weight: 700; }
+.ms-page-passage p { color: var(--paper-muted); }
+.ms-citation-card { display: grid; gap: .55rem; padding: 1rem; border: 1px solid var(--paper-border); border-radius: 12px; background: var(--paper-tint); }
+.ms-citation-tier { color: var(--paper-accent); font: 600 1.55rem/1.15 var(--font-editorial); }
+.ms-citation-probs + .ms-citation-probs { margin-top: .8rem; }
 .ms-page-numbers { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.4rem, 1fr)); gap: .38rem; margin: .85rem 0 1rem; }
 .ms-page-number { min-height: 2.4rem; border-radius: 7px; border: 1px solid var(--paper-border); background: var(--paper-card); font-variant-numeric: tabular-nums; }
 .ms-page-number.has-observations { background: var(--paper-tint); }
